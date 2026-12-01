@@ -594,6 +594,12 @@ principal=*
 action=gemini-batch.repo
 resource=edgesentry/plm-relate-ontographia-demo
 
+id=gbatch.allow.repo.priora
+effect=permit
+principal=*
+action=gemini-batch.repo
+resource=edgesentry/priora
+
 id=gbatch.allow.visibility
 effect=permit
 principal=*

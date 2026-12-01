@@ -167,9 +167,11 @@ gb-repo-agent-ops-kit	gemini-batch.repo	yohei1126/agent-ops-kit	-	ALLOW	gbatch.a
 gb-repo-md-deck	gemini-batch.repo	yohei1126/md-deck	-	ALLOW	gbatch.allow.repo.md-deck
 gb-repo-ontographia	gemini-batch.repo	edgesentry/ontographia	-	ALLOW	gbatch.allow.repo.ontographia
 gb-repo-plm-relate-ontographia-demo	gemini-batch.repo	edgesentry/plm-relate-ontographia-demo	-	ALLOW	gbatch.allow.repo.plm-relate-ontographia-demo
+gb-repo-priora	gemini-batch.repo	edgesentry/priora	-	ALLOW	gbatch.allow.repo.priora
 gb-repo-other	gemini-batch.repo	someone/else	-	DENY	default.deny
 gb-repo-letter-case	gemini-batch.repo	YOHEI1126/agent-ops-kit	-	DENY	default.deny
 gb-repo-ontographia-letter-case	gemini-batch.repo	Edgesentry/ontographia	-	DENY	default.deny
+gb-repo-priora-letter-case	gemini-batch.repo	Edgesentry/priora	-	DENY	default.deny
 gb-vis-public	gemini-batch.visibility	yohei1126/agent-ops-kit	is_private=false	ALLOW	gbatch.allow.visibility
 gb-vis-private	gemini-batch.visibility	yohei1126/agent-ops-kit	is_private=true	DENY	default.deny
 gb-vis-unknown	gemini-batch.visibility	yohei1126/agent-ops-kit	is_private=unknown	DENY	default.deny
