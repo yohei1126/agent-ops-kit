@@ -7,17 +7,7 @@ to English Markdown.
 ## How to suggest a change
 
 1. Fork the repository, or use a branch if you have write access.
-2. Edit the relevant topic file under `docs/`, such as
-   [`docs/shared-rules.md`](docs/shared-rules.md),
-   [`docs/tooling-and-cost.md`](docs/tooling-and-cost.md),
-   [`docs/cast-and-routing.md`](docs/cast-and-routing.md),
-   [`docs/workstation-handoffs.md`](docs/workstation-handoffs.md),
-   [`docs/launch-approvals-and-collection.md`](docs/launch-approvals-and-collection.md),
-   [`docs/secrets-local-injection.md`](docs/secrets-local-injection.md),
-   [`docs/youtube-publish-media.md`](docs/youtube-publish-media.md),
-   [`docs/knowledge-base-ingest.md`](docs/knowledge-base-ingest.md),
-   [`docs/security-audit-lanes.md`](docs/security-audit-lanes.md), or
-   [`docs/monthly-audit.md`](docs/monthly-audit.md).
+2. Edit the relevant topic file under `docs/`.
 3. Keep the change generalized: useful to other operators and not tied to one
    person's setup.
 4. Keep every Markdown file at 500 lines or fewer (see
@@ -28,12 +18,6 @@ to English Markdown.
    explain why the change helps ops hygiene or token cost.
 7. Do not merge your own PR unless maintainers ask you to. Review may refine
    wording for a wider audience.
-
-Monthly audits that change shared rules follow the same PR path. After that
-monthly-audit PR merges, operators update private shared assistant notes and
-tag one `YYMMDD` GitHub Release for the cycle. Mid-cycle PRs may update docs
-or rules without a release tag. The post-merge checklist lives in
-[`docs/monthly-audit.md`](docs/monthly-audit.md).
 
 ## Review English prose before every PR
 
@@ -51,9 +35,8 @@ or update PRs.
    - Cut staged contrasts ("not X but Y"), one-line closers that repeat the
      point, lists of three that exist only for rhythm, inflated words such as
      "pivotal" or "robust", and chatbot residue such as "I hope this helps".
-   - Do not use em dashes or en dashes in prose. Use a comma, colon, period,
-     or parentheses instead. Dashes inside code, commands, paths, and URLs are
-     fine.
+   - Do not use em dashes or en dashes in prose. `--check prose-dashes` in
+     `scripts/dev-loop-gate.sh` enforces it in CI.
 
 Both passes change wording only. Keep every substantive rule and fact.
 
@@ -97,18 +80,10 @@ copy from a private workspace.
 
 ## Keep Markdown files at 500 lines or fewer
 
-No Markdown file in this repository may exceed 500 lines.
-
-If a change would push a file over 500 lines, or if you find a file already
-over the limit, split it into smaller topic files in the same PR. Update every
-cross-link (README, docs, CONTRIBUTING, and in-doc anchors) so nothing points
-at a removed path or heading.
-
-Count lines with a plain line count on the file on disk (for example
-`wc -l path/to/file.md`). Include blank lines and fenced code.
-
-Run `scripts/dev-loop-gate.sh --strict --check line-cap` to check this locally;
-CI runs the same check.
+No Markdown file in this repository may exceed 500 lines. Split an oversized
+file into topic files in the same PR and fix every cross-link.
+`--check line-cap` and `--check md-links` in `scripts/dev-loop-gate.sh`
+enforce both in CI.
 
 Run `scripts/dev-loop-gate.sh --strict --check docs-sweep` to catch phase
 labels, GitHub issue or pull links, and local name terms before you open a pull
