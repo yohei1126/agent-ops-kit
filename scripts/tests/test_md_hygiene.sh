@@ -448,6 +448,7 @@ else
 fi
 
 drift_gates="$(mktemp "$work_tmp/gates-drift.XXXXXX")"
+# shellcheck disable=SC2016
 sed 's/implemented ids are `agent-git`, /implemented ids are /' "$gates_doc" > "$drift_gates"
 if check_documented_ids "$drift_gates"; then
   bad "I6: documentation drift is detected" "missing documented id was not detected"
