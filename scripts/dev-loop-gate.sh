@@ -8,6 +8,46 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
+implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh"
+
+implemented_check_ids_csv() {
+  local joined=""
+  local id
+  for id in $implemented_check_ids; do
+    if [ -n "$joined" ]; then
+      joined="$joined, $id"
+    else
+      joined="$id"
+    fi
+  done
+  printf '%s' "$joined"
+}
+
+implemented_check_help() {
+  local line="  --check <id>     Run one named check."
+  local id previous="" word
+  for id in $implemented_check_ids; do
+    if [ -n "$previous" ]; then
+      word="$previous,"
+      if [ $((${#line} + ${#word} + 1)) -gt 72 ]; then
+        printf '%s\n' "$line"
+        line="                   $word"
+      else
+        line="$line $word"
+      fi
+    fi
+    previous="$id"
+  done
+  word="and $previous are implemented."
+  if [ $((${#line} + ${#word} + 1)) -gt 72 ]; then
+    printf '%s\n' "$line"
+    line="                   $word"
+  else
+    line="$line $word"
+  fi
+  printf '%s\n' "$line"
+}
+
 usage() {
   printf '%s\n' \
     'usage: dev-loop-gate.sh [--config <path>] [--repo <root>] [--check <id>] [--strict]' \
@@ -18,11 +58,7 @@ usage() {
     '  --config <path>  Gate config JSON. Default: templates/dev-loop/gate.config.json' \
     '                   next to this script. A missing default uses a 500-line cap.' \
     '  --repo <root>    Any git work tree. Default: the work tree of the cwd.' \
-    '  --check <id>     Run one named check. agent-git, line-cap, npm-ci,' \
-    '                   node-pin, docs-sweep, docs-usage-dup, prose-dashes,' \
-    '                   md-links, model-ids, model-check-required,' \
-    '                   model-check-fresh, pr-state, review-ready,' \
-    '                   review-citations, and deploy-hash are implemented.' \
+    "$(implemented_check_help)" \
     '  --strict         Exit 1 when any row or check is FAIL.' \
     '  --model-line-file <path>   With --check model-ids: a PR body or review' \
     '                   comment. Every Model line must name the recorded id,' \
@@ -1241,7 +1277,7 @@ case "$check_id" in
     exit 2
     ;;
   *)
-    printf 'unknown check: %s (implemented: agent-git, line-cap, npm-ci, node-pin, docs-sweep, docs-usage-dup, prose-dashes, md-links, model-ids, pr-state, review-ready, review-citations, deploy-hash, model-check-required, model-check-fresh)\n' "$check_id" >&2
+    printf 'unknown check: %s (implemented: %s)\n' "$check_id" "$(implemented_check_ids_csv)" >&2
     exit 2
     ;;
 esac
