@@ -5,6 +5,7 @@ set -u
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 gate="$repo_root/scripts/dev-loop-gate.sh"
+gates_doc="$repo_root/templates/dev-loop/GATES.md"
 
 pass=0
 fail=0
@@ -100,6 +101,86 @@ run_gate() {
   out="$(cd "$dir" && "$@" 2>"$err_file")"
   status=$?
   err="$(cat "$err_file")"
+}
+
+source_check_ids() {
+  sed -n 's/^implemented_check_ids="\(.*\)"$/\1/p' "$1" |
+    tr ' ' '\n'
+}
+
+dispatched_check_ids() {
+  awk '
+    function flush_arm(  count, i) {
+      if (arm != "" && implemented) {
+        count = split(arm, ids, "|")
+        for (i = 1; i <= count; i++) print ids[i]
+      }
+      arm = ""
+    }
+    $0 == "if [ \"$check_id\" = \"deploy-hash\" ]; then" {
+      print "deploy-hash"
+      dispatch = 1
+    }
+    dispatch && $0 == "case \"$check_id\" in" {
+      in_case = 1
+      next
+    }
+    !in_case { next }
+    /^  [a-z][a-z0-9-]*(\|[a-z0-9-]+)*\)$/ {
+      flush_arm()
+      arm = $0
+      sub(/^  /, "", arm)
+      sub(/\)$/, "", arm)
+      implemented = 1
+      next
+    }
+    /^  \*\)$/ {
+      flush_arm()
+      in_case = 0
+      next
+    }
+    /not implemented yet/ { implemented = 0 }
+    END { flush_arm() }
+  ' "$1"
+}
+
+documented_check_ids() {
+  awk '
+    /^## Named checks$/ { named = 1; next }
+    named && /^## / { exit }
+    named && /implemented ids are / {
+      collecting = 1
+      sub(/^.*implemented ids are /, "")
+    }
+    collecting {
+      text = text " " $0
+      if (text ~ /\./) collecting = 0
+    }
+    END {
+      sub(/\..*$/, "", text)
+      gsub(/`/, "", text)
+      gsub(/,/, " ", text)
+      count = split(text, ids, /[ \t]+/)
+      for (i = 1; i <= count; i++) {
+        if (ids[i] != "" && ids[i] != "and") print ids[i]
+      }
+    }
+  ' "$1"
+}
+
+same_id_set() {
+  local left right
+  left="$(printf '%s\n' "$1" | LC_ALL=C sort -u)"
+  right="$(printf '%s\n' "$2" | LC_ALL=C sort -u)"
+  [ "$left" = "$right" ]
+}
+
+check_dispatch_ids() {
+  same_id_set "$(source_check_ids "$1")" "$(dispatched_check_ids "$1")"
+}
+
+check_documented_ids() {
+  same_id_set "$(source_check_ids "$gate")" "$(documented_check_ids "$1")"
 }
 
 printf '== prose-dashes ==\n'
@@ -334,16 +415,46 @@ expect_out "L16: non-Markdown anchor link counted" "1 files, 1 links checked, 0 
 
 printf '== invocation ==\n'
 
+implemented_csv="$(source_check_ids "$gate" | awk 'NF { if (seen++) printf ", "; printf "%s", $0 }')"
 run_gate "$repo_root" bash "$gate" --check no-such
 expect_status "I1: unknown check exits 2" 2
-expect_err "I1: unknown check lists the implemented ids" "unknown check: no-such (implemented: agent-git, line-cap, npm-ci, node-pin, docs-sweep, docs-usage-dup, prose-dashes, md-links, model-ids, pr-state, review-ready, review-citations, deploy-hash, model-check-required, model-check-fresh)"
+expect_err "I1: unknown check lists the implemented ids" "unknown check: no-such (implemented: $implemented_csv)"
 
 run_gate "$repo_root" bash "$gate" --help
 expect_status "I2: --help exits 0" 0
 expect_out "I2: --help lists agent-git" "agent-git"
-expect_out "I2: --help lists prose-dashes" "prose-dashes"
-expect_out "I2: --help lists md-links" "md-links"
-expect_out "I2: --help lists docs-usage-dup" "docs-usage-dup"
+for id in $(source_check_ids "$gate"); do
+  expect_out "I2: --help lists $id" "$id"
+done
+
+if check_dispatch_ids "$gate"; then
+  ok "I3: implemented ids match dispatched ids"
+else
+  bad "I3: implemented ids match dispatched ids" "source and dispatch differ"
+fi
+
+drift_gate="$(mktemp "$work_tmp/gate-drift.XXXXXX")"
+sed 's/^implemented_check_ids="agent-git /implemented_check_ids="/' "$gate" > "$drift_gate"
+if check_dispatch_ids "$drift_gate"; then
+  bad "I4: dispatch drift is detected" "missing source id was not detected"
+else
+  ok "I4: dispatch drift is detected"
+fi
+
+if check_documented_ids "$gates_doc"; then
+  ok "I5: documented ids match implemented ids"
+else
+  bad "I5: documented ids match implemented ids" "source and documentation differ"
+fi
+
+drift_gates="$(mktemp "$work_tmp/gates-drift.XXXXXX")"
+# shellcheck disable=SC2016
+sed 's/implemented ids are `agent-git`, /implemented ids are /' "$gates_doc" > "$drift_gates"
+if check_documented_ids "$drift_gates"; then
+  bad "I6: documentation drift is detected" "missing documented id was not detected"
+else
+  ok "I6: documentation drift is detected"
+fi
 
 printf '== markdown include/exclude ==\n'
 
