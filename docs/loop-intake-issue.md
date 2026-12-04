@@ -12,16 +12,17 @@ operator-specific process.
 
 ## Required and optional sections
 
-Headings are level-2 Markdown headings (`## `), matched case-insensitively
-after trimming whitespace. Headings inside fenced code blocks are ignored.
+Headings are level-2 Markdown headings (`##` followed by a space), matched
+case-insensitively after trimming whitespace. Headings inside fenced code
+blocks are ignored.
 
 - **`## Why`** (required; `## Why it must be solved` is also accepted): one
   short paragraph stating why the problem must be solved now and what fails or
   stays blocked without it. Do not open an Issue for low-priority or optional
   work.
-- **`## Done when`** (required): a bullet list (`- ` or `* `) of checkable
-  outcomes that prove the problem is solved. Each bullet must contain text
-  after the marker.
+- **`## Done when`** (required): a bullet list (a line starting with `-` or
+  `*` followed by a space) of checkable outcomes that prove the problem is
+  solved. Each bullet must contain text after the marker.
 - **`## Recommended lane / model / agent`** (optional): a routing hint from the
   maintainer. It never replaces Why or Done when, and it is not a place to
   describe how to solve the problem.
@@ -29,8 +30,9 @@ after trimming whitespace. Headings inside fenced code blocks are ignored.
 ## Forbidden How headings
 
 An Issue entering the unattended loop defines the problem and acceptance
-criteria, never the implementation plan. The check rejects any `## ` heading
-(case-insensitive, outside fenced code blocks) whose trimmed text matches:
+criteria, never the implementation plan. The check rejects any level-2
+heading (case-insensitive, outside fenced code blocks) whose trimmed text
+matches:
 
 - `how`
 - `how to solve`
@@ -65,16 +67,17 @@ by `FAIL loop-intake: <N> finding(s)`. A passing body prints `PASS loop-intake`.
 - `empty-why`: the Why section has no non-blank content lines.
 - `missing-done-when`: no `## Done when` heading is present.
 - `empty-done-when`: the Done when section has no bullet line starting with
-  `- ` or `* ` followed by text.
-- `prescribes-how`: a `## ` heading matches one of the forbidden How headings.
-  The output reports the heading text and line number.
+  `-` or `*` followed by a space and then text.
+- `prescribes-how`: a level-2 heading matches one of the forbidden How
+  headings. The output reports the heading text and line number.
 
 ## Structural limit
 
-This check is structural. It detects missing or empty sections and forbidden
-How headings, and it cannot judge whether prose inside `## Why` or
-`## Done when` hides an implementation recipe. The maintainer reviews prose
-before selecting an Issue for the unattended loop.
+This check is structural. It looks only at level-2 headings. It detects
+missing or empty sections and forbidden How headings, and it cannot judge
+whether prose inside `## Why` or `## Done when` hides an implementation
+recipe, or whether a How heading is written at another heading level. The
+maintainer reviews prose before selecting an Issue for the unattended loop.
 
 ## Exit codes
 
