@@ -102,9 +102,9 @@ scripts/dev-loop-gate.sh --check <id> [--strict] [--repo <root>] [--config <path
   implemented ids are `agent-git`, `line-cap`, `npm-ci`, `node-pin`,
   `docs-sweep`, `docs-usage-dup`, `prose-dashes`, `md-links`, `model-ids`,
   `model-check-required`, `model-check-fresh`, `pr-state`, `review-ready`,
-  `review-citations`, and `deploy-hash`. Why the review gates exist is in
-  [`REVIEW-GATES.md`](REVIEW-GATES.md); flags and exit codes are in `--help`.
-  Other ids, including `all`, exit 2 as unimplemented.
+  `review-citations`, `deploy-hash`, and `loop-intake`. Why the review gates
+  exist is in [`REVIEW-GATES.md`](REVIEW-GATES.md); flags and exit codes are in
+  `--help`. Other ids, including `all`, exit 2 as unimplemented.
 - `--strict` turns advisory FAIL rows into a non-zero exit. Without it the
   rows stay advisory. Run `scripts/dev-loop-gate.sh --help` for the exception
   checks and the full result-to-exit mapping.
@@ -406,6 +406,14 @@ default outside tests.
 
 `deploy-hash` is not a CI check. A live smoke after a deploy still needs the
 maintainer's separate approval.
+
+### loop-intake
+
+`--check loop-intake` validates a target-repository Issue body file
+(`--issue-file`) against the Why / Done-when contract and rejects forbidden How
+headings (fail closed: exits 1 with or without `--strict`). See
+[`../../docs/loop-intake-issue.md`](../../docs/loop-intake-issue.md) and
+[`../../scripts/lib/loop-intake.sh`](../../scripts/lib/loop-intake.sh).
 
 ### gate.config.json
 

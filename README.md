@@ -88,6 +88,10 @@ Operators who:
   and the generic-examples policy.
 - [`AGENTS.md`](AGENTS.md) points coding agents and bots at `CONTRIBUTING.md`
   and states the topic-file and 500-line split rule for `docs/`.
+- [`templates/loop-intake/ISSUE.md`](templates/loop-intake/ISSUE.md) and
+  [`docs/loop-intake-issue.md`](docs/loop-intake-issue.md) define the
+  target-repository Issue contract (`Why` and `Done when`, no `How`) and the
+  `--check loop-intake` gate for Issues entering the unattended loop.
 - [`templates/agent-task-issue.md`](templates/agent-task-issue.md) and
   [`scripts/agent-task-issue.sh`](scripts/agent-task-issue.sh) prepare a
   coding-agent task as a GitHub Issue, the single spec before any agent
