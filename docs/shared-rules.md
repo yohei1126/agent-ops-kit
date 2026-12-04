@@ -342,7 +342,8 @@ request:
 
 Define why a problem must be solved and what counts as solved before any
 Issue, never how. A low-priority problem gets no Issue. After the maintainer
-picks an Issue, the loop runs unattended.
+picks an Issue, the loop runs unattended. The Issue contract and mechanical
+check live in [`loop-intake-issue.md`](loop-intake-issue.md).
 
 ### Every agent task starts as a task Issue
 
