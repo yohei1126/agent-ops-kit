@@ -200,15 +200,36 @@ review_citations_ci_fetch() {
   comment_arg="$review_citations_tmp"
 }
 
+# Prints the table header and the checkout FAIL row, then returns 1, when
+# the work tree is not at --expect-head. Otherwise returns 0 and leaves the
+# header unprinted so the caller can print it once.
+review_citations_checkout_ok() {
+  head_sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
+  short="${head_sha:0:7}"
+  if [ -z "$head_sha" ] || [ "${head_sha#"$expect_head_arg"}" = "$head_sha" ]; then
+    row Gate Name Status Action
+    row ---- ------------------------------ ------ ------
+    row RC checkout FAIL "checkout is at $short; check out the reviewed head"
+    return 1
+  fi
+  return 0
+}
+
 run_review_citations() {
   local head_sha short text count bad
   local word path cite start end lines specs spec
   local lead_chars trail_chars cite_re words
   local review_citations_skip=0 review_citations_live_head=""
 
+  # A bad DEV_LOOP_CI value is a usage error even when --comment is given.
+  review_citations_ci_enabled || true
+
   if [ -z "$comment_arg" ] && review_citations_ci_enabled; then
     review_citations_ci_fetch
     if [ "$review_citations_skip" != 0 ]; then
+      if ! review_citations_checkout_ok; then
+        return 1
+      fi
       row Gate Name Status Action
       row ---- ------------------------------ ------ ------
       short="${expect_head_arg:0:7}"
@@ -248,15 +269,12 @@ run_review_citations() {
     exit 2
   fi
 
-  row Gate Name Status Action
-  row ---- ------------------------------ ------ ------
-
-  head_sha="$(git -C "$repo" rev-parse HEAD 2>/dev/null || true)"
-  short="${head_sha:0:7}"
-  if [ -z "$head_sha" ] || [ "${head_sha#"$expect_head_arg"}" = "$head_sha" ]; then
-    row RC checkout FAIL "checkout is at $short; check out the reviewed head"
+  if ! review_citations_checkout_ok; then
     exit 1
   fi
+
+  row Gate Name Status Action
+  row ---- ------------------------------ ------ ------
 
   text="$(cat "$comment_arg")"
   # Markdown emphasis (*, _, ~) and quotes around a citation are stripped.

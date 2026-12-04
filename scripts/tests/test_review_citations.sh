@@ -326,6 +326,9 @@ expect_regex "18: head row" "^RC +head +FAIL"
 git -C "$dir" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m next
 ci_gate c_good DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
 expect_status "18: a checkout at another head fails" 1
+ci_gate c_none DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a missing comment does not SKIP when the checkout is elsewhere" 1
+expect_regex "18: checkout fail row when the comment is missing" "^RC +checkout +FAIL"
 git -C "$dir" reset -q --hard "$sha"
 ci_gate c_good DEV_LOOP_PR=7 DEV_LOOP_EXPECT_HEAD="${sha:0:10}" -- --check review-citations --repo "$dir"
 expect_status "18: DEV_LOOP_EXPECT_HEAD works" 0
@@ -350,6 +353,8 @@ rm -f "$work_tmp/gh.argv"
 ci_gate c_none -- --check review-citations --repo "$dir" --comment "$work_tmp/valid.md" --expect-head "$sha"
 expect_status "18: --comment still works in CI mode" 0
 expect_out "18: --comment is checked as before" "6 citations, 0 bad"
+ci_gate c_none DEV_LOOP_CI=2 -- --check review-citations --repo "$dir" --comment "$work_tmp/valid.md" --expect-head "$sha"
+expect_status "18: a bad DEV_LOOP_CI value exits 2 even with --comment" 2
 if [ -e "$work_tmp/gh.argv" ]; then bad "18: --comment does not call gh" "gh was called"; else ok "18: --comment does not call gh"; fi
 ci_gate c_none DEV_LOOP_CI=0 -- --check review-citations --repo "$dir" --expect-head "$sha"
 expect_status "18: DEV_LOOP_CI=0 still needs --comment" 2

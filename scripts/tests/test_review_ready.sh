@@ -336,9 +336,18 @@ rr_ci ci_only_self GITHUB_JOB=gate-job
 expect_status "12: every check ignored fails" 1
 expect_text "12: says no other check ran" "$out" "every reported check is ignored"
 rr_ci ci_spaced DEV_LOOP_CI_IGNORE="x, build (ubuntu, 3.12)"
-expect_status "12: a listed name with spaces matches exactly" 1
+expect_status "12: a comma-separated list cannot represent a name that contains a comma" 1
 rr_ci ci_spaced DEV_LOOP_CI_IGNORE="build (ubuntu), 3.12"
 expect_status "12: a name that only matches part of the check does not ignore it" 1
+# A trailing newline must be written with $'\n'; a command substitution
+# would strip it and leave a comma-separated string.
+ignore_nl="build (ubuntu, 3.12)"$'\n'
+rr_ci ci_spaced DEV_LOOP_CI_IGNORE="$ignore_nl"
+expect_status "12: a newline-separated name with a comma is ignored while pending" 0
+expect_text "12: ci row counts the comma-containing ignored name" "$out" "1 checks green, 1 ignored"
+ignore_nl2="x"$'\n'"build (ubuntu, 3.12)"
+rr_ci ci_spaced DEV_LOOP_CI_IGNORE="$ignore_nl2"
+expect_status "12: a newline-separated list of two names still matches" 0
 fixture ci_spaced_one "[$run_ok,{\"__typename\":\"CheckRun\",\"name\":\"build (ubuntu)\",\"status\":\"QUEUED\",\"conclusion\":null}]"
 rr_ci ci_spaced_one DEV_LOOP_CI_IGNORE="build (ubuntu)"
 expect_status "12: a listed name passes while pending" 0

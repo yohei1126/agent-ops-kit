@@ -65,14 +65,16 @@ and any other value exits 2. There is no flag for it.
     applies the default list, because that list is specific to this
     repository. An unknown id is a FAIL.
   - The ci row ignores a pending entry only when its name is exactly
-    GITHUB_JOB or exactly one of the names in DEV_LOOP_CI_IGNORE, separated
-    by commas (spaces inside a name are kept). GITHUB_JOB is the job id, so set
-    DEV_LOOP_CI_IGNORE to the check name when the job has a name: or a
-    matrix. Without GITHUB_JOB, DEV_LOOP_CI_IGNORE is required. Exit 2 for
-    an empty list, an empty name, a name with * ? [ or ], or more than 5
-    names. An ignored name that completed with a failing conclusion still
-    FAILs, as does every other pending or failing entry. If every entry is
-    ignored the row FAILs. The PASS row counts the ignored entries.
+    GITHUB_JOB or exactly one of the names in DEV_LOOP_CI_IGNORE. The list
+    is comma-separated, or newline-separated when a name itself contains a
+    comma (matrix check names often do). Spaces inside a comma-separated
+    name are kept. GITHUB_JOB is the job id, so set DEV_LOOP_CI_IGNORE to
+    the check name when the job has a name: or a matrix. Without
+    GITHUB_JOB, DEV_LOOP_CI_IGNORE is required. Exit 2 for an empty list,
+    an empty name, a name with * ? [ or ], or more than 5 names. An ignored
+    name that completed with a failing conclusion still FAILs, as does
+    every other pending or failing entry. If every entry is ignored the row
+    FAILs. The PASS row counts the ignored entries.
   - The caller must check out the pull request head, not the merge commit.
     The checkout row is unchanged.
 
@@ -159,10 +161,11 @@ review_ready_event_field() {
 }
 
 # Sets review_ready_job and review_ready_ignore (names, one per line) for CI
-# mode, or exits 2. DEV_LOOP_CI_IGNORE is comma separated; spaces inside a name
-# are kept because check names such as "build (ubuntu, 3.12)" contain them.
+# mode, or exits 2. DEV_LOOP_CI_IGNORE is comma-separated, or newline-separated
+# when a name itself contains a comma. Spaces inside a comma-separated name
+# are kept. Newlines are allowed; any other control character exits 2.
 review_ready_load_ignore() {
-  local rest seg n=0
+  local rest seg n=0 ignore_src
 
   review_ready_job="${GITHUB_JOB:-}"
   review_ready_ignore=""
@@ -178,24 +181,48 @@ review_ready_load_ignore() {
       printf 'dev-loop-gate: DEV_LOOP_CI_IGNORE takes exact check names, not patterns\n' >&2
       exit 2
       ;;
+  esac
+  rest="$(printf '%s' "$DEV_LOOP_CI_IGNORE" | tr -d '\n')"
+  case "$rest" in
     *[[:cntrl:]]*)
       printf 'dev-loop-gate: DEV_LOOP_CI_IGNORE has a control character\n' >&2
       exit 2
       ;;
   esac
-  rest="$DEV_LOOP_CI_IGNORE,"
-  while [ -n "$rest" ]; do
-    seg="${rest%%,*}"
-    rest="${rest#*,}"
-    seg="${seg#"${seg%%[![:space:]]*}"}"
-    seg="${seg%"${seg##*[![:space:]]}"}"
-    if [ -z "$seg" ]; then
-      printf 'dev-loop-gate: DEV_LOOP_CI_IGNORE is empty or has an empty name\n' >&2
-      exit 2
-    fi
-    n=$((n + 1))
-    review_ready_ignore="$review_ready_ignore$seg"$'\n'
-  done
+  if [ "$rest" != "$DEV_LOOP_CI_IGNORE" ]; then
+    # The here-doc adds a final newline, so strip one trailing newline from
+    # the value first. A second trailing newline is still an empty name.
+    ignore_src="$DEV_LOOP_CI_IGNORE"
+    case "$ignore_src" in
+      *$'\n') ignore_src="${ignore_src%$'\n'}" ;;
+    esac
+    while IFS= read -r seg || [ -n "$seg" ]; do
+      seg="${seg#"${seg%%[![:space:]]*}"}"
+      seg="${seg%"${seg##*[![:space:]]}"}"
+      if [ -z "$seg" ]; then
+        printf 'dev-loop-gate: DEV_LOOP_CI_IGNORE is empty or has an empty name\n' >&2
+        exit 2
+      fi
+      n=$((n + 1))
+      review_ready_ignore="$review_ready_ignore$seg"$'\n'
+    done <<EOF_IGNORE
+$ignore_src
+EOF_IGNORE
+  else
+    rest="$DEV_LOOP_CI_IGNORE,"
+    while [ -n "$rest" ]; do
+      seg="${rest%%,*}"
+      rest="${rest#*,}"
+      seg="${seg#"${seg%%[![:space:]]*}"}"
+      seg="${seg%"${seg##*[![:space:]]}"}"
+      if [ -z "$seg" ]; then
+        printf 'dev-loop-gate: DEV_LOOP_CI_IGNORE is empty or has an empty name\n' >&2
+        exit 2
+      fi
+      n=$((n + 1))
+      review_ready_ignore="$review_ready_ignore$seg"$'\n'
+    done
+  fi
   if [ "$n" -gt 5 ]; then
     printf 'dev-loop-gate: DEV_LOOP_CI_IGNORE has %s names; at most 5\n' "$n" >&2
     exit 2
