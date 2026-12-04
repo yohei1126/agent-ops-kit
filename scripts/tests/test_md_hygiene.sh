@@ -9,7 +9,7 @@ gates_doc="$repo_root/templates/dev-loop/GATES.md"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d /tmp/md-hygiene.XXXXXX)"
+work_tmp="$(mktemp -d)"
 err_file="$work_tmp/stderr"
 : > "$err_file"
 
@@ -423,9 +423,9 @@ expect_err "I1: unknown check lists the implemented ids" "unknown check: no-such
 run_gate "$repo_root" bash "$gate" --help
 expect_status "I2: --help exits 0" 0
 expect_out "I2: --help lists agent-git" "agent-git"
-expect_out "I2: --help lists prose-dashes" "prose-dashes"
-expect_out "I2: --help lists md-links" "md-links"
-expect_out "I2: --help lists docs-usage-dup" "docs-usage-dup"
+for id in $(source_check_ids "$gate"); do
+  expect_out "I2: --help lists $id" "$id"
+done
 
 if check_dispatch_ids "$gate"; then
   ok "I3: implemented ids match dispatched ids"

@@ -23,29 +23,10 @@ implemented_check_ids_csv() {
   printf '%s' "$joined"
 }
 
-implemented_check_help() {
-  local line="  --check <id>     Run one named check."
-  local id previous="" word
-  for id in $implemented_check_ids; do
-    if [ -n "$previous" ]; then
-      word="$previous,"
-      if [ $((${#line} + ${#word} + 1)) -gt 72 ]; then
-        printf '%s\n' "$line"
-        line="                   $word"
-      else
-        line="$line $word"
-      fi
-    fi
-    previous="$id"
-  done
-  word="and $previous are implemented."
-  if [ $((${#line} + ${#word} + 1)) -gt 72 ]; then
-    printf '%s\n' "$line"
-    line="                   $word"
-  else
-    line="$line $word"
-  fi
-  printf '%s\n' "$line"
+implemented_check_help_lines() {
+  printf '%s\n' '  --check <id>     Run one named check. The implemented ids are'
+  printf '%s\n' "$(implemented_check_ids_csv)" | fold -s -w 52 |
+    sed 's/^/                   /'
 }
 
 usage() {
@@ -58,7 +39,7 @@ usage() {
     '  --config <path>  Gate config JSON. Default: templates/dev-loop/gate.config.json' \
     '                   next to this script. A missing default uses a 500-line cap.' \
     '  --repo <root>    Any git work tree. Default: the work tree of the cwd.' \
-    "$(implemented_check_help)" \
+    "$(implemented_check_help_lines)" \
     '  --strict         Exit 1 when any row or check is FAIL.' \
     '  --model-line-file <path>   With --check model-ids: a PR body or review' \
     '                   comment. Every Model line must name the recorded id,' \
