@@ -83,9 +83,11 @@ done
 # the answer file is removed as soon as it is known, before any check that can
 # refuse. A dry run changes nothing. The answer file may not be an input file.
 [ -n "$out_file" ] || die "${parse_err:---out is required}" 2
-[ "$out_file" != "$prompt_file" ] || die "--out must not be the prompt file" 2
+# Same string or same file (an alias such as ./a and a, or a link) is refused.
+same_file() { [ "$1" = "$2" ] || { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }; }
+if [ -n "$prompt_file" ] && same_file "$out_file" "$prompt_file"; then die "--out must not be the prompt file" 2; fi
 if [ "${#inputs[@]}" -gt 0 ]; then
-  for f in "${inputs[@]}"; do [ "$out_file" != "$f" ] || die "--out must not be an input file" 2; done
+  for f in "${inputs[@]}"; do ! same_file "$out_file" "$f" || die "--out must not be an input file" 2; done
 fi
 [ "$dry" = 1 ] || rm -f "$out_file"
 [ -z "$parse_err" ] || die "$parse_err" 2

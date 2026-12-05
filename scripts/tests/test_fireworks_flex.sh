@@ -92,6 +92,11 @@ run --prompt-file "$work/prompt-keep.txt" --out "$work/prompt-keep.txt"
 [ "$rc" = 2 ] && [ -s "$work/prompt-keep.txt" ]; check "--out equal to the prompt file is refused and the file is kept" "$?"
 run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$work/pr.diff"
 [ "$rc" = 2 ] && [ -s "$work/pr.diff" ]; check "--out equal to an input file is refused and the file is kept" "$?"
+(cd "$work" && "$OLDPWD/scripts/fireworks-flex.sh" --prompt-file prompt-keep.txt --out ./prompt-keep.txt >/dev/null 2>&1); rc=$?
+[ "$rc" = 2 ] && [ -s "$work/prompt-keep.txt" ]; check "an alias of the prompt file as --out is refused and the file is kept" "$?"
+ln -sf "$work/pr.diff" "$work/pr-link.diff"
+run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$work/pr-link.diff"
+[ "$rc" = 2 ] && [ -s "$work/pr.diff" ]; check "a link to an input file as --out is refused and the file is kept" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --max-tokens abc
 [ "$rc" = 2 ]; check "non-numeric --max-tokens is a usage error" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort extreme

@@ -12,8 +12,8 @@ Rules that apply to every secret, including deploy-time Worker inject, are in
 1Password holds every API key and token. Local process inject and deploy-time
 reads both come from that vault.
 
-Prefer subscription-authenticated lanes (`agy` and Cursor) when the task can
-run there. API-key live spend needs explicit operator approval before a
+Prefer subscription-authenticated lanes (`agy`, then the rest of the coding
+lane order) when the task can run there. API-key live spend needs explicit operator approval before a
 non-trivial run. The one standing exception is the last-resort Fireworks lane
 on a small prepaid balance with Auto Reload off (see
 [Fireworks as the last resort](agy-quota-and-coding-lanes.md#fireworks-as-the-last-resort)).
