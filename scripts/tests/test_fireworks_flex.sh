@@ -177,14 +177,26 @@ cp "$work/scripts-broken/fireworks-flex.sh" "$work/scripts-broken/ff.sh"
 rm -f "$MOCK_DIR/calls"
 printf 'stale\n' > "$out"
 POLICY_RULES="$work/policy-broken/rules" "$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
-[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ]; check "an empty pattern list refuses the run before any call" "$?"
+[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && [ ! -e "$out" ]; check "an unreadable pattern source refuses the run before any call and removes stale output" "$?"
 case "$so" in *"reasoning_effort=none"*) ok "dry run reports the effort" ;; *) bad "dry run reports the effort" "$so" ;; esac
 
 # A valid policy file with no secret pattern is also refused, not scanned clean.
 printf 'id=only.permit\neffect=permit\nprincipal=*\naction=other.action\nresource=*\n' > "$work/policy-broken/rules"
 rm -f "$MOCK_DIR/calls"
 POLICY_RULES="$work/policy-broken/rules" "$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
-[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && grep -q 'pattern list is empty' "$work/se2"; check "a valid policy with no secret patterns refuses the run" "$?"
+[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && [ ! -e "$out" ] && grep -q 'pattern list is empty' "$work/se2"; check "a valid policy with no secret patterns refuses the run and removes stale output" "$?"
+
+# An evaluator that prints one pattern and then fails must not pass as a clean list.
+cat > "$work/scripts-broken/policy-eval.sh" <<'FAKE_EVAL'
+#!/usr/bin/env bash
+printf 'x\tzzz-no-match\ta label\n'
+exit 1
+FAKE_EVAL
+chmod +x "$work/scripts-broken/policy-eval.sh"
+rm -f "$MOCK_DIR/calls"
+printf 'stale\n' > "$out"
+"$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
+[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && [ ! -e "$out" ] && grep -q 'could not read the secret patterns' "$work/se2"; check "a failing evaluator with a partial list refuses the run" "$?"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

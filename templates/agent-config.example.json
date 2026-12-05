@@ -121,8 +121,8 @@
       "entries": [
         {
           "agent": "agy-subscription",
-          "model": null,
-          "model_name": "Gemini 4 Hydrogen",
+          "model": "gemini-4-carbon-medium",
+          "model_name": "Gemini 4 Carbon",
           "mode": "review",
           "_comment": "TODO: model id unverified (no run record); the maintainer confirms it locally."
         },

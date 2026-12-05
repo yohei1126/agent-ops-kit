@@ -89,18 +89,18 @@ and
 
 ### Plan-limited agy
 
-On a plan that does not allow automated `agy`, no bot or script launches `agy`
-in any form: headless runs, kit launchers, usage commands, or remote control.
-The maintainer runs the agent by hand from the task Issue. Documents are written
-by an allowed headless lane (see `scripts/agent-launch.sh --help`).
-
 Whether a seat is plan-limited is the `who_can_launch` field of its entry in
-the agent config. The maintainer has allowed bots to launch the official,
-unmodified `agy` CLI in headless print mode, so the example seat is
-`who_can_launch: bot`. The limits that remain: a fresh `--new-project` session
-for every run, one session per working tree, no `--continue`, no overages, no
-use of the Antigravity login outside `agy`, no modified client, and no raw
-model proxy. Remaining quota is readable only from the maintainer's own
+the agent config. For a seat configured `who_can_launch: maintainer`, which is
+a plan that does not allow automated `agy`, no bot or script launches `agy` in
+any form: headless runs, kit launchers, usage commands, or remote control. The
+maintainer runs the agent by hand from the task Issue, and documents are
+written by an allowed headless lane (see `scripts/agent-launch.sh --help`).
+
+The maintainer has allowed bots to launch the official, unmodified `agy` CLI
+in headless print mode, so the example seat is `who_can_launch: bot`. The
+limits that remain: a fresh `--new-project` session for every run, one session
+per working tree, no `--continue`, no overages, no use of the Antigravity login
+outside `agy`, no modified client, and no raw model proxy. Remaining quota is readable only from the maintainer's own
 `/usage` view. A consumer whose plan forbids automation sets the field back to
 `maintainer`.
 

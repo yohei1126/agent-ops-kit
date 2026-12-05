@@ -269,10 +269,13 @@ bash 3.2; it never calls the provider, and no production run happens in
 Actions. Moving the production run to Actions is a separate decision.
 
 The monthly caps are policy data in [`../policy/rules`](../policy/rules). The
-job, request and check-request counts are a runaway limit set well above normal
-use; the token caps and the monthly cost cap are unchanged, and under normal use
-the cost cap is the guard that binds. A reservation is an upper bound (the full output
-cap per request), so settle each batch with its actual usage to free the budget.
+monthly cost cap is the guard that binds. A reservation prices the full output
+cap, so each Argon check reserves at least 163840 microUSD and the cost cap
+stops the month at 47 of them. The job, request, check-request, input-token and
+output-token caps sit at or above the point where the cost cap already stops
+the run, so they only catch a runaway loop; the rule file shows the arithmetic.
+A test reserves single checks until the first refusal and asserts that the
+refusal names the cost cap.
 
 [`fireworks-flex.sh`](fireworks-flex.sh) is the last-resort Fireworks launcher:
 one chat-completions call with thinking off (`reasoning_effort` `none`), a

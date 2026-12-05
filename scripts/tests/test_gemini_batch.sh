@@ -302,7 +302,7 @@ gb scan; gb submit
 new_case; mk_prs 1 2 3
 gb scan
 mkdir -p "$STATE/counters"
-echo '{"batches":2,"requests":44,"check_requests":44,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
+echo '{"batches":2,"requests":59,"check_requests":59,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
 gb submit
 [ "$rc" = 1 ] && [ "$(posts)" = 0 ] && [ "$(count_status queued)" = 3 ]; check "monthly PR cap: nothing submitted" "$?"
 case "$err" in *gbatch.forbid.month-check-requests*) ok "cap refusal names the rule" ;; *) bad "cap refusal names the rule" "$err" ;; esac
@@ -576,13 +576,13 @@ jq -e '.status=="reserved" and .job=="eval" and .model=="gemini-4-argon" and .re
 gb reserve --job eval --requests 121 --in-tokens 1000 --id res-eval-over
 [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/res-eval-over.json" ]; check "reserve eval over the shared request cap fails closed" "$?"
 case "$err" in *gbatch.forbid.month-requests*) ok "eval cap refusal names the shared rule" ;; *) bad "eval cap refusal names the shared rule" "$err" ;; esac
-echo '{"batches":1,"requests":45,"check_requests":45,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$cur_month.json"
+echo '{"batches":1,"requests":60,"check_requests":60,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$cur_month.json"
 gb reserve --job eval --requests 1 --in-tokens 100 --id res-eval-nocheckcap
-[ "$rc" = 0 ] && jq -e '.check_requests==45 and .requests==46' "$STATE/counters/$cur_month.json" >/dev/null; check "eval is allowed when the check cap is full" "$?"
+[ "$rc" = 0 ] && jq -e '.check_requests==60 and .requests==61' "$STATE/counters/$cur_month.json" >/dev/null; check "eval is allowed when the check cap is full" "$?"
 gb reserve --job check --requests 1 --in-tokens 100 --id res-chk-full
 [ "$rc" = 1 ]; check "check is refused when the check cap is full" "$?"
 gb import --id ext-eval-1 --job eval --requests 2 --in-tokens 10 --out-tokens 10 --cost-microusd 10
-[ "$rc" = 0 ] && jq -e '.check_requests==45' "$STATE/counters/$cur_month.json" >/dev/null; check "import eval does not count as check" "$?"
+[ "$rc" = 0 ] && jq -e '.check_requests==60' "$STATE/counters/$cur_month.json" >/dev/null; check "import eval does not count as check" "$?"
 
 # reserve: under budget succeeds, writes counters and budget ledger, no provider submit
 new_case
@@ -592,7 +592,7 @@ jq -e '.batches==1 and .requests==2 and .check_requests==0 and .in_tokens==1000 
 jq -e '.status=="reserved" and .job=="security" and .reserved.out_tokens==16384' "$STATE/budget-ledger/res-sec-1.json" >/dev/null; check "reserve writes budget ledger" "$?"
 
 # reserve: over cap refuses with same policy rule as submit
-gb reserve --job check --requests 46 --in-tokens 1000 --id res-over-cap
+gb reserve --job check --requests 61 --in-tokens 1000 --id res-over-cap
 [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/res-over-cap.json" ]; check "reserve over cap fails closed" "$?"
 case "$err" in *gbatch.forbid.month-check-requests*) ok "reserve cap refusal names the rule" ;; *) bad "reserve cap refusal names the rule" "$err" ;; esac
 
@@ -682,6 +682,18 @@ mkdir -p "$STATE/budget-ledger"
 printf '{"id":"bad-1","status":"mystery","job":"check","month":"%s","requests":1,"in_tokens":1,"out_tokens":1,"cost_microusd":1}\n' "$cur_month" > "$STATE/budget-ledger/bad-1.json"
 gb status
 [ "$rc" = 1 ]; check "unknown ledger status fails closed" "$?"
+
+# the cost cap binds first: single-check reservations run until the first refusal
+new_case
+n=0
+while [ "$n" -lt 70 ]; do
+  gb reserve --job check --requests 1 --in-tokens 1000 --id "seq-$n"
+  [ "$rc" = 0 ] || break
+  n=$((n + 1))
+done
+[ "$n" = 47 ] && [ "$rc" = 1 ]; check "sequential check reservations stop at 47" "$?"
+case "$err" in *gbatch.forbid.month-cost*) ok "the sequential refusal names the cost cap" ;; *) bad "the sequential refusal names the cost cap" "$err" ;; esac
+jq -e '.check_requests==47 and .batches==47 and .out_tokens==770048 and .cost_microusd<=7800000' "$STATE/counters/$cur_month.json" >/dev/null; check "at the refusal every count and token cap is still below its limit" "$?"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

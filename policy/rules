@@ -517,6 +517,13 @@ action=lane.use
 resource=fireworks-ai/accounts/fireworks/models/kimi-k3p1-pro
 when=lane=review
 
+id=lane.use.review.gemini-carbon-medium
+effect=permit
+principal=*
+action=lane.use
+resource=gemini-4-carbon-medium
+when=lane=review
+
 id=lane.use.security-review.gemini-argon-medium
 effect=permit
 principal=*
@@ -723,11 +730,16 @@ action=gemini-batch.budget
 resource=*
 when=batch_in_tokens>400000
 
-# Monthly count caps (jobs, requests, check requests) are a runaway limit set
-# well above normal use; under normal use the monthly cost cap below binds
-# first. Settled usage is far below the upper-bound reservation per request,
-# so the counts are three times the earlier values and the token and cost caps
-# are unchanged.
+# Monthly count and token caps are runaway limits; the monthly cost cap is the
+# guard that binds. A reservation prices the full output cap, so one Argon
+# check reserves at least 163840 microUSD (16384 output tokens at 10000
+# nanoUSD) and the cost cap stops at 47 of them. Each other cap is set at or
+# above the point where the cost cap would already have stopped the run: jobs
+# and check requests 60 (at least 47), requests 120, input tokens 4000000
+# (cost cap divided by 2000 nanoUSD per Argon input token, rounded up) and
+# output tokens 800000 (cost cap divided by 10000 nanoUSD, rounded up). The
+# earlier output token cap of 300000 stopped runs after about 18 reservations,
+# well before the cost cap.
 
 id=gbatch.forbid.month-batches
 effect=forbid
@@ -748,21 +760,21 @@ effect=forbid
 principal=*
 action=gemini-batch.budget
 resource=*
-when=month_check_requests>45
+when=month_check_requests>60
 
 id=gbatch.forbid.month-in
 effect=forbid
 principal=*
 action=gemini-batch.budget
 resource=*
-when=month_in_tokens>2000000
+when=month_in_tokens>4000000
 
 id=gbatch.forbid.month-out
 effect=forbid
 principal=*
 action=gemini-batch.budget
 resource=*
-when=month_out_tokens>300000
+when=month_out_tokens>800000
 
 id=gbatch.forbid.month-cost
 effect=forbid

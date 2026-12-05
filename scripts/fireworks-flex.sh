@@ -94,6 +94,10 @@ case "$model" in
   accounts/*) ;;
   *) die "--model must be a Fireworks id starting with accounts/" 2 ;;
 esac
+# A failed run must never leave an older answer behind for a caller to use.
+# A dry run changes nothing. This runs before every step that can refuse.
+[ "$dry" = 1 ] || rm -f "$out_file"
+
 command -v jq >/dev/null 2>&1 || die "jq is required" 3
 
 tmpd="$(mktemp -d)"
@@ -125,9 +129,6 @@ EOF_PATTERNS
   return "$hit"
 }
 
-# A failed run must never leave an older answer behind for a caller to use.
-# A dry run changes nothing.
-[ "$dry" = 1 ] || rm -f "$out_file"
 
 {
   cat "$prompt_file"
