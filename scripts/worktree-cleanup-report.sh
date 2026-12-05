@@ -37,12 +37,12 @@ Options:
   --format FORMAT    table (default) or tsv. A tsv row is
                      path, branch, owner/repo, pull request, ready or
                      not-ready, reason (or -), target_kb, cargo command,
-                     remove command. The last line starts with total and
-                     carries found, ready, and the summed target_kb.
+                     remove command. In --root mode the last line starts with
+                     total and carries found, ready, and the summed target_kb.
   -h, --help         Print this help and exit.
 
 A worktree is ready for cleanup only when its checked-out branch has no open
-pull request, its latest merged or closed pull request recorded exactly the
+pull request, its newest merged or closed pull request recorded exactly the
 current HEAD as its head (so nothing is unpushed and the branch name was not
 reused), and its tree has no uncommitted or untracked change. Only github.com
 origins are read; pass --repo for any other remote. Anything else is not
@@ -59,7 +59,7 @@ This script is print-only by design. It never runs rm, cargo clean, git
 worktree remove, git worktree prune, git clean, git checkout, git reset, or
 any other command that modifies files or git state. It only reads: git
 status, git rev-parse, git symbolic-ref, git worktree list, git remote
-get-url, git rev-list, du, and gh pr list. There is no flag that deletes.
+get-url, find, du, and gh pr list. There is no flag that deletes.
 It prints no tokens or environment values.
 
 Exit codes: 0 a report was produced (even when nothing is ready, gh is
@@ -253,7 +253,7 @@ elif length == 0 then "NONE"
 else
   ([.[] | select(.state == "OPEN")][0]) as $open
   | if $open != null then ($open | fields)
-    else (([.[] | select((.headRefOid // "") == $head)][0]) // .[0]) | fields
+    else (sort_by(.number // 0) | last) | fields
     end
 end
 JQ

@@ -281,7 +281,7 @@ worktrees whose pull request is merged or closed, the size of their Rust
 disk: a `cargo clean` run inside the worktree and a `git worktree remove` run
 from the parent clone. The script is print-only by design. It never deletes,
 prunes, cleans, or resets anything, it has no flag that deletes, and it only
-reads: `git status`, `git rev-parse`, `git worktree list`, `git rev-list`,
+reads: `git status`, `git rev-parse`, `git worktree list`, `git remote get-url`,
 `du`, and `gh pr list`. Its tests snapshot the whole fixture tree before and
 after every mode and assert it is byte-identical.
 
@@ -291,7 +291,7 @@ scripts/worktree-cleanup-report.sh --root "$lanes_root"
 ```
 
 A worktree is ready for cleanup only when its branch has no open pull request,
-its latest merged or closed pull request recorded exactly the current HEAD as
+its newest merged or closed pull request recorded exactly the current HEAD as
 its head (so nothing is unpushed and the branch name was not reused), and its
 tree has no uncommitted or untracked change. Only github.com origins are read;
 pass `--repo` for any other remote. Anything else is listed as not ready with

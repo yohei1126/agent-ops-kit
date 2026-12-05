@@ -635,6 +635,20 @@ expect_status "reused: exits 0" 0
 expect_line "reused: not ready" "  state:         not ready: head differs from pull request"
 expect_no_line "reused: no cargo command" "( cd "
 
+# newest: an older terminal pull request matches HEAD but a newer one does not.
+newest_wt="$work_tmp/wt-newest"
+git -C "$clone3" worktree add -b branch-newest "$newest_wt" >/dev/null 2>&1
+commit_file "$newest_wt" "src/lib.rs" "pub fn n() {}"
+newest_head="$(git -C "$newest_wt" rev-parse HEAD)"
+cat > "$pr_dir/branch-newest.json" <<EOT
+[{"number":71,"state":"CLOSED","isDraft":false,"url":"https://example.com/pulls/71","headRefOid":"0000000000000000000000000000000000000071"},{"number":70,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/70","headRefOid":"$newest_head"}]
+EOT
+run_frozen "newest terminal pull request mismatches" --worktree "$newest_wt" --repo example-org/example-repo
+expect_status "newest: exits 0" 0
+expect_line "newest: names the newest pull request" "  pull request:  #71 CLOSED https://example.com/pulls/71"
+expect_line "newest: not ready" "  state:         not ready: head differs from pull request"
+expect_no_line "newest: no cargo command" "( cd "
+
 # hidden untracked: configuration hides untracked files from plain status.
 hidden_wt="$work_tmp/wt-hidden"
 git -C "$clone3" worktree add -b branch-hidden "$hidden_wt" >/dev/null 2>&1
