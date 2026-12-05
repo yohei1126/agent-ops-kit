@@ -43,7 +43,7 @@ Append options:
   --output-tokens N    Output tokens (integer >= 0)
   --cost NUMBER        Cost number (>= 0; requires --currency)
   --currency CODE      Three uppercase letters, e.g. USD (requires --cost)
-  --strict             Exit non-zero on sink failure instead of spooling
+  --strict             Still spool on sink failure, but exit non-zero
   -h, --help           Print this help and exit
 
 Sink configuration:
@@ -57,7 +57,7 @@ Sink configuration:
 
 Exit codes:
   0  ok (including spooled sink failure unless --strict)
-  1  validation refusal (or sink failure with --strict)
+  1  validation refusal (or sink failure with --strict or unwriteable spool)
   2  usage error
   3  missing jq or unreadable input
 USAGE
@@ -108,7 +108,7 @@ generate_id() {
 jq_validate_lib() {
   cat <<'JQ'
 def secret_reason($s):
-  if ($s | test("(?:^|[^A-Za-z0-9])(?:ghp_|gho_|ghs_|github_pat_|xai-|AKIA|xox)")) then
+  if ($s | test("(?:^|[^A-Za-z0-9])(?:ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|xai-|AKIA|xox)")) then
     "secret-shaped value (token prefix)"
   elif ($s | test("(?:^|[^A-Za-z0-9_-])sk-")) then
     "secret-shaped value (token prefix)"
@@ -125,7 +125,7 @@ def is_int:
 
 def valid_utc_ts:
   (type == "string")
-  and test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
+  and test("\\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\\z")
   and (try ((. | fromdateiso8601 | todateiso8601) == .) catch false);
 
 def validate_prop($name; $val; $prop):
@@ -145,7 +145,7 @@ def validate_prop($name; $val; $prop):
       "\($name) is too short"
     elif (($prop.maxLength // null) != null) and (($val | length) > $prop.maxLength) then
       "\($name) exceeds max length (\($prop.maxLength))"
-    elif (($prop.pattern // null) != null) and (($val | test($prop.pattern)) | not) then
+    elif (($prop.pattern // null) != null) and (($val | test($prop.pattern | sub("^\\^"; "\\A") | sub("\\$$"; "\\z"))) | not) then
       "bad \($name) format"
     else
       null
@@ -276,8 +276,11 @@ cmd_append() {
         esac
         shift 2
         ;;
+      -*)
+        usage_error "unknown option for append"
+        ;;
       *)
-        usage_error "unknown option for append: $1"
+        usage_error "unexpected argument for append"
         ;;
     esac
   done
@@ -334,7 +337,7 @@ cmd_append() {
     case "$output_tokens" in ''|*[!0-9]*) printf '%s: refused: output_tokens must be an integer >= 0\n' "$script" >&2; exit 1 ;; esac
   fi
   if [ -n "$cost" ]; then
-    if ! printf '%s' "$cost" | grep -Eq '^(0|[1-9][0-9]*)(\.[0-9]+)?$'; then
+    if ! jq -ne --arg c "$cost" '$c | test("\\A(0|[1-9][0-9]*)(\\.[0-9]+)?\\z")' >/dev/null 2>&1; then
       printf '%s: refused: cost must be a non-negative number\n' "$script" >&2
       exit 1
     fi
@@ -466,10 +469,7 @@ deliver_record() {
 
   if ! mkdir -p "$sdir" 2>/dev/null || ! printf '%s\n' "$record_line" >> "$spool_file" 2>/dev/null; then
     printf '%s: sink failed and could not write spool file: %s\n' "$script" "$spool_file" >&2
-    if [ "$strict" -eq 1 ]; then
-      exit 1
-    fi
-    return 0
+    exit 1
   fi
 
   if [ "$strict" -eq 1 ]; then
@@ -496,7 +496,7 @@ cmd_validate() {
           have_file=1
           shift
         else
-          usage_error "unknown option for validate: $1"
+          usage_error "unknown option for validate"
         fi
         ;;
       *)
@@ -514,7 +514,13 @@ cmd_validate() {
 
   if [ "$input_file" != "-" ]; then
     if [ ! -f "$input_file" ] || [ ! -r "$input_file" ]; then
-      printf '%s: cannot read input file: %s\n' "$script" "$input_file" >&2
+      local file_sec
+      file_sec="$(jq -rn --arg s "$input_file" "$(jq_validate_lib) secret_reason(\$s) // \"\"")"
+      if [ -n "$file_sec" ]; then
+        printf '%s: cannot read input file (redacted)\n' "$script" >&2
+      else
+        printf '%s: cannot read input file: %s\n' "$script" "$input_file" >&2
+      fi
       exit 3
     fi
   fi
@@ -529,7 +535,7 @@ foreach inputs as $line (
   | ($line | secret_reason($line)) as $raw_sec
   | if $raw_sec != null then
       .err = "line \($ln): \($raw_sec)"
-    elif ($line | test("^\\s*$")) then
+    elif ($line | test("\\A\\s*\\z")) then
       .err = "line \($ln): empty line"
     else
       (try ($line | fromjson) catch "__PARSE_ERR__") as $obj
@@ -573,7 +579,7 @@ cmd_spool() {
         exit 0
         ;;
       *)
-        usage_error "unknown option for spool: $1"
+        usage_error "unknown option or argument for spool"
         ;;
     esac
   done
@@ -616,6 +622,6 @@ case "$1" in
     cmd_spool "$@"
     ;;
   *)
-    usage_error "unknown subcommand: $1"
+    usage_error "unknown subcommand"
     ;;
 esac

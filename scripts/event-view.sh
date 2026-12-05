@@ -80,7 +80,7 @@ while [ "$#" -gt 0 ]; do
       shift
       ;;
     -*)
-      usage_error "unknown option: $1"
+      usage_error "unknown option"
       ;;
     *)
       files+=("$1")
@@ -185,6 +185,7 @@ def reduce_job($evts; $now_ep; $stale_s):
       reason: null,
       started_at: null,
       last_heartbeat_at: null,
+      finished_at: null,
       duration_s: null,
       updated_at: null
     };
@@ -204,6 +205,7 @@ def reduce_job($evts; $now_ep; $stale_s):
         | .waiting_on = ($e.lane // "runner")
         | .outcome = null
         | .reason = ($e.reason // null)
+        | .finished_at = null
       elif $e.kind == "job.claimed" then
         .state = "working"
         | .waiting_on = null
@@ -211,6 +213,7 @@ def reduce_job($evts; $now_ep; $stale_s):
         | .reason = null
         | .started_at = (.started_at // $e.ts)
         | .last_heartbeat_at = $e.ts
+        | .finished_at = null
       elif $e.kind == "job.started" then
         .state = "working"
         | .waiting_on = null
@@ -218,17 +221,20 @@ def reduce_job($evts; $now_ep; $stale_s):
         | .reason = null
         | .started_at = (.started_at // $e.ts)
         | .last_heartbeat_at = $e.ts
+        | .finished_at = null
       elif $e.kind == "job.heartbeat" then
         .state = "working"
         | .waiting_on = null
         | .outcome = null
         | .reason = null
         | .last_heartbeat_at = $e.ts
+        | .finished_at = null
       elif $e.kind == "handoff.opened" then
-        .waiting_on = ($e.agent // $e.lane // "maintainer")
+        ($e.agent // $e.lane // "maintainer") as $target
+        | .waiting_on = $target
         | .reason = ($e.reason // .reason)
         | .state = (
-            if (($e.agent // "") == "maintainer") or needs_you_reason($e.reason) then
+            if ($target == "maintainer") or needs_you_reason($e.reason) then
               "needs_you"
             else
               "waiting_on"
@@ -240,6 +246,7 @@ def reduce_job($evts; $now_ep; $stale_s):
         | .outcome = null
         | .reason = null
         | .last_heartbeat_at = $e.ts
+        | .finished_at = null
       elif $e.kind == "handoff.done" then
         .waiting_on = null
         | .outcome = ($e.outcome // .outcome)
@@ -275,6 +282,7 @@ def reduce_job($evts; $now_ep; $stale_s):
         | .outcome = ($e.outcome // "ok")
         | .reason = ($e.reason // .reason)
         | .duration_s = ($e.duration_s // .duration_s)
+        | .finished_at = $e.ts
         | .state = (
             if ($e.outcome // "ok") == "failed" then "failed"
             elif ($e.outcome // "ok") == "stopped" then "needs_you"
@@ -286,11 +294,11 @@ def reduce_job($evts; $now_ep; $stale_s):
         .
       end
   )
-  | (ts_epoch(.updated_at)) as $upd_ep
+  | (ts_epoch(.finished_at // .updated_at)) as $end_ep
   | (ts_epoch(.started_at)) as $start_ep
   | (ts_epoch(.last_heartbeat_at)) as $hb_ep
   | (if .duration_s != null then .duration_s
-     elif ($upd_ep != null and $start_ep != null and $upd_ep >= $start_ep) then ($upd_ep - $start_ep)
+     elif ($end_ep != null and $start_ep != null and $end_ep >= $start_ep) then ($end_ep - $start_ep)
      else null end) as $eff_dur
   | (if $hb_ep != null then (if ($now_ep - $hb_ep) < 0 then 0 else ($now_ep - $hb_ep) end) else null end) as $hb_age
   | ((.state == "stale") or ((.state == "working") and ($hb_age != null) and ($hb_age > $stale_s))) as $stale_flag
@@ -321,7 +329,7 @@ def fmt_finished_row:
   + "  repo=\(.repo // "-")"
   + (if .pr != null then "  pr=#\(.pr)" else "" end)
   + "  duration=\(fmt_dur(.duration_s))"
-  + "  finished=\(.updated_at // "-")"
+  + "  finished=\(.finished_at // .updated_at // "-")"
   + "  outcome=\(.outcome // "ok")";
 
 ($now | tonumber) as $now_ep
@@ -335,7 +343,7 @@ def fmt_finished_row:
     | ($jobs | map(select(.group == $g)) | sort_by(.job) | reverse | sort_by(.updated_at) | reverse) as $rows
     | [ "\($g) (\($rows | length))" ] + ($rows | map(fmt_open_row))
   ) | flatten) as $open_lines
-| ($jobs | map(select(.group == "finished")) | sort_by(.job) | reverse | sort_by(.updated_at) | reverse | .[:$recent_n]) as $fin_rows
+| ($jobs | map(select(.group == "finished")) | sort_by(.job) | reverse | sort_by(.finished_at // .updated_at) | reverse | .[:$recent_n]) as $fin_rows
 | (["recent finished (\($fin_rows | length))"] + ($fin_rows | map(fmt_finished_row))) as $fin_lines
 | ($open_lines + [""] + $fin_lines) | join("\n")
 JQ

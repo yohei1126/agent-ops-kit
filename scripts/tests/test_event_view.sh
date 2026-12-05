@@ -90,24 +90,44 @@ f1="$work_tmp/events-part1.ndjson"
 f2="$work_tmp/events-part2.ndjson"
 
 # Fixed reference clock: 2026-03-01T12:30:00Z, stale threshold 900s (15m).
+# Events are intentionally shuffled out of timestamp order across and within files.
 cat > "$f1" <<'EOF'
-{"v":1,"id":"e1","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-working","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e12b","ts":"2026-03-01T11:20:00Z","kind":"notify.sent","actor":"runner-1","host":"mac","job":"job-done-derived"}
 {"v":1,"id":"e2","ts":"2026-03-01T12:25:00Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-working"}
+{"v":1,"id":"e1","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-working","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e3","ts":"2026-03-01T12:20:00Z","kind":"job.queued","actor":"cost-ops","host":"box","job":"job-queued","lane":"docs","repo":"example/widgets"}
-{"v":1,"id":"e4","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-needs-you","lane":"docs","agent":"agy-subscription","repo":"example/widgets"}
 {"v":1,"id":"e5","ts":"2026-03-01T12:10:00Z","kind":"job.stopped","actor":"runner-1","host":"mac","job":"job-needs-you","outcome":"stopped","reason":"soft-deny"}
+{"v":1,"id":"e4","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-needs-you","lane":"docs","agent":"agy-subscription","repo":"example/widgets"}
 {"v":1,"id":"e6","ts":"2026-03-01T11:50:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-failed","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e7","ts":"2026-03-01T11:55:00Z","kind":"job.stopped","actor":"runner-1","host":"mac","job":"job-failed","outcome":"failed","reason":"ci-failed"}
+{"v":1,"id":"e9","ts":"2026-03-01T12:14:59Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-stale-hb"}
 {"v":1,"id":"e8","ts":"2026-03-01T11:40:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-stale-hb","lane":"coding","agent":"opencode","repo":"example/widgets"}
-{"v":1,"id":"e9","ts":"2026-03-01T11:45:00Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-stale-hb"}
+{"v":1,"id":"e10b","ts":"2026-03-01T10:02:05Z","kind":"job.finished","actor":"runner-1","host":"mac","job":"job-done-derived","outcome":"ok","pr":88}
 {"v":1,"id":"e10","ts":"2026-03-01T10:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-done-derived","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e11","ts":"2026-03-01T11:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-done-explicit","lane":"docs","agent":"agy-subscription","repo":"example/widgets"}
+{"v":1,"id":"e15","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-hb-exact","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e16","ts":"2026-03-01T12:15:00Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-hb-exact"}
+{"v":1,"id":"e17","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-handoff-bot","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e18","ts":"2026-03-01T12:05:00Z","kind":"handoff.opened","actor":"opencode","host":"mac","job":"job-handoff-bot","agent":"reviewer","lane":"review"}
+{"v":1,"id":"e19","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-handoff-lane-maint","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e20","ts":"2026-03-01T12:05:00Z","kind":"handoff.opened","actor":"opencode","host":"mac","job":"job-handoff-lane-maint","lane":"maintainer"}
 EOF
 
 cat > "$f2" <<'EOF'
 {"v":1,"id":"e12","ts":"2026-03-01T12:26:00Z","kind":"pr.opened","actor":"runner-1","host":"mac","job":"job-working","pr":101}
-{"v":1,"id":"e13","ts":"2026-03-01T10:02:05Z","kind":"job.finished","actor":"runner-1","host":"mac","job":"job-done-derived","outcome":"ok","pr":88}
 {"v":1,"id":"e14","ts":"2026-03-01T11:05:00Z","kind":"job.finished","actor":"runner-1","host":"mac","job":"job-done-explicit","outcome":"ok","duration_s":310}
+{"v":1,"id":"e21","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-handoff-default","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e22","ts":"2026-03-01T12:06:00Z","kind":"handoff.opened","actor":"opencode","host":"mac","job":"job-handoff-default"}
+{"v":1,"id":"e23","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-handoff-accepted","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e24","ts":"2026-03-01T12:04:00Z","kind":"handoff.opened","actor":"opencode","host":"mac","job":"job-handoff-accepted","agent":"reviewer"}
+{"v":1,"id":"e25","ts":"2026-03-01T12:22:00Z","kind":"handoff.accepted","actor":"reviewer","host":"mac","job":"job-handoff-accepted"}
+{"v":1,"id":"e26","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-gate-failed","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e27","ts":"2026-03-01T12:08:00Z","kind":"gate.result","actor":"gate","host":"mac","job":"job-gate-failed","outcome":"failed","reason":"ci-failed"}
+{"v":1,"id":"e28","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-gate-stopped","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e29","ts":"2026-03-01T12:09:00Z","kind":"gate.result","actor":"gate","host":"mac","job":"job-gate-stopped","outcome":"stopped","reason":"scope-gate"}
+{"v":1,"id":"e30","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-gate-ok","lane":"coding","agent":"opencode","repo":"example/widgets"}
+{"v":1,"id":"e31","ts":"2026-03-01T12:24:00Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-gate-ok"}
+{"v":1,"id":"e32","ts":"2026-03-01T12:24:30Z","kind":"gate.result","actor":"gate","host":"mac","job":"job-gate-ok","outcome":"ok"}
 EOF
 
 before_ck="$(cksum "$f1" "$f2")"
@@ -125,29 +145,39 @@ else
   bad "view never modifies input files" "checksum changed"
 fi
 
-expect_out "working count is 1" "working (1)"
-expect_section_has "working has job-working with pr=#101" "working (1)" "job-working"
-expect_section_has "working shows pr=#101" "working (1)" "pr=#101"
+expect_out "working count is 4" "working (4)"
+expect_section_has "working has job-working with pr=#101" "working (4)" "job-working"
+expect_section_has "working shows pr=#101" "working (4)" "pr=#101"
+expect_section_has "working keeps exact-threshold heartbeat job-hb-exact" "working (4)" "job-hb-exact"
+expect_section_has "working has handoff.accepted job-handoff-accepted" "working (4)" "job-handoff-accepted"
+expect_section_has "working has gate.result(ok) job-gate-ok" "working (4)" "job-gate-ok"
 
-expect_out "waiting_on count is 1" "waiting_on (1)"
-expect_section_has "waiting_on has job-queued" "waiting_on (1)" "job-queued"
+expect_out "waiting_on count is 2" "waiting_on (2)"
+expect_section_has "waiting_on has job-queued" "waiting_on (2)" "job-queued"
+expect_section_has "waiting_on has bot handoff target reviewer" "waiting_on (2)" "job-handoff-bot"
+expect_section_has "waiting_on shows waiting_on=reviewer" "waiting_on (2)" "waiting_on=reviewer"
 
-expect_out "needs_you count is 1" "needs_you (1)"
-expect_section_has "needs_you has job-needs-you with soft-deny" "needs_you (1)" "reason=soft-deny"
+expect_out "needs_you count is 4" "needs_you (4)"
+expect_section_has "needs_you has job-needs-you with soft-deny" "needs_you (4)" "reason=soft-deny"
+expect_section_has "needs_you has lane=maintainer handoff" "needs_you (4)" "job-handoff-lane-maint"
+expect_section_has "needs_you has default maintainer handoff" "needs_you (4)" "job-handoff-default"
+expect_section_has "needs_you has gate.result(stopped)" "needs_you (4)" "job-gate-stopped"
 
-expect_out "failed count is 1" "failed (1)"
-expect_section_has "failed has job-failed with ci-failed" "failed (1)" "reason=ci-failed"
+expect_out "failed count is 2" "failed (2)"
+expect_section_has "failed has job-failed with ci-failed" "failed (2)" "reason=ci-failed"
+expect_section_has "failed has gate.result(failed)" "failed (2)" "job-gate-failed"
 
 expect_out "stale count is 1" "stale (1)"
-expect_section_has "stale has job-stale-hb" "stale (1)" "job-stale-hb"
+expect_section_has "stale has job-stale-hb (1s past threshold)" "stale (1)" "job-stale-hb"
 expect_section_has "stale carries [STALE] flag" "stale (1)" "[STALE]"
 
 expect_out "recent finished count is 2" "recent finished (2)"
 expect_section_has "finished shows explicit duration 5m 10s" "recent finished (2)" "duration=5m 10s"
-expect_section_has "finished shows derived duration 2m 5s" "recent finished (2)" "duration=2m 5s"
+expect_section_has "finished shows derived duration 2m 5s despite later notify" "recent finished (2)" "duration=2m 5s"
+expect_section_has "finished uses job.finished ts not later notify" "recent finished (2)" "finished=2026-03-01T10:02:05Z"
 expect_section_has "finished shows pr=#88" "recent finished (2)" "pr=#88"
 
-# Check --recent 1 limits output
+# Check --recent 1 limits output using job.finished timestamp, not later notify.sent
 run_view /bin/bash "$view_script" \
   --now "2026-03-01T12:30:00Z" \
   --stale-seconds 900 \
@@ -155,14 +185,14 @@ run_view /bin/bash "$view_script" \
   "$f1" "$f2"
 expect_status "view with --recent 1 exits 0" 0
 expect_out "recent finished limited to 1" "recent finished (1)"
-expect_section_has "most recent finished job kept" "recent finished (1)" "job-done-explicit"
+expect_section_has "most recent finished job kept by finished_at" "recent finished (1)" "job-done-explicit"
 
 # Check stdin (-) input
 out="$(/bin/bash "$view_script" --now "2026-03-01T12:30:00Z" - < "$f1" 2>"$err_file")"
 status=$?
 err="$(cat "$err_file")"
 expect_status "view reads stdin (-) cleanly" 0
-expect_out "stdin view prints working group" "working (1)"
+expect_out "stdin view prints working group" "working (2)"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
