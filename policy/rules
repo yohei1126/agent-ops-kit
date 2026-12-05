@@ -489,6 +489,13 @@ action=lane.use
 resource=gemini-3.8-flash-medium
 when=lane=docs
 
+id=lane.use.docs.gemini-carbon-medium
+effect=permit
+principal=*
+action=lane.use
+resource=gemini-4-carbon-medium
+when=lane=docs
+
 id=lane.use.docs.fireworks-flash
 effect=permit
 principal=*
@@ -508,6 +515,13 @@ effect=permit
 principal=*
 action=lane.use
 resource=fireworks-ai/accounts/fireworks/models/kimi-k3p1-pro
+when=lane=review
+
+id=lane.use.review.gemini-carbon-medium
+effect=permit
+principal=*
+action=lane.use
+resource=gemini-4-carbon-medium
 when=lane=review
 
 id=lane.use.security-review.gemini-argon-medium
@@ -716,47 +730,12 @@ action=gemini-batch.budget
 resource=*
 when=batch_in_tokens>400000
 
-id=gbatch.forbid.month-batches
-effect=forbid
-principal=*
-action=gemini-batch.budget
-resource=*
-when=month_batches>20
-
-id=gbatch.forbid.month-requests
-effect=forbid
-principal=*
-action=gemini-batch.budget
-resource=*
-when=month_requests>40
-
-id=gbatch.forbid.month-check-requests
-effect=forbid
-principal=*
-action=gemini-batch.budget
-resource=*
-when=month_check_requests>15
-
-id=gbatch.forbid.month-in
-effect=forbid
-principal=*
-action=gemini-batch.budget
-resource=*
-when=month_in_tokens>2000000
-
-id=gbatch.forbid.month-out
-effect=forbid
-principal=*
-action=gemini-batch.budget
-resource=*
-when=month_out_tokens>300000
-
-id=gbatch.forbid.month-cost
-effect=forbid
-principal=*
-action=gemini-batch.budget
-resource=*
-when=month_cost_microusd>7800000
+# Monthly caps (batches, requests, check requests, input tokens, output
+# tokens, cost) are not policy data here: they are the consumer's own values,
+# read by scripts/gemini-batch.sh from GEMINI_BATCH_BUDGET_FILE (see
+# templates/gemini-batch-budget.example and scripts/README.md). The runner
+# refuses a reservation when that file is missing or incomplete. Only the
+# per-request limits above are fixed in kit.
 
 id=gbatch.allow.budget
 effect=permit

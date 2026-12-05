@@ -9,16 +9,16 @@
       "who_can_launch": "bot",
       "provisioned": true,
       "overages": "never",
-      "_comment": "Fixed-quota plan (Command Code Pro plan). Runs on the Mac workstation through scripts/commandcode-wrapper.sh with the workstation login, not an API key on the box. Adapter: scripts/agents/goat (patch and review are read-only; write mode is gated, see docs/goat-adapter.md)."
+      "_comment": "Fixed-quota plan (Command Code Pro plan). Runs on the box, like OpenCode, through the adapter with the official CLI (always --no-auto-update) and an API key injected by the environment; scripts/commandcode-wrapper.sh remains for a run that uses a workstation login. Adapter: scripts/agents/goat (patch and review are read-only; write mode is gated, see docs/goat-adapter.md)."
     },
     "agy-subscription": {
       "adapter": "agy",
       "display": "agy",
       "provider": "Google AI Pro",
-      "who_can_launch": "maintainer",
+      "who_can_launch": "bot",
       "provisioned": true,
       "overages": "never",
-      "_comment": "Consumer subscription seat. The terms allow interactive use by the maintainer only, so bots never launch this entry. Coding uses the issue hand-off mode: the bot prepares an agent-task Issue and the maintainer runs agy remotely from it."
+      "_comment": "Consumer subscription seat. With who_can_launch set to bot, a bot may launch the official, unmodified agy CLI in headless print mode: a fresh --new-project session per run, one session per working tree, no --continue, no overages, no use of the login outside agy. Set who_can_launch to maintainer if your plan forbids automation. The coding entry stays an issue hand-off."
     },
     "agy-api-key": {
       "adapter": "agy",
@@ -45,7 +45,7 @@
       "who_can_launch": "bot",
       "provisioned": true,
       "overages": "never",
-      "_comment": "Prepaid Fireworks credits with rollover; used after the fixed-quota agents run out. Adapter not shipped yet."
+      "_comment": "Pay-per-use Fireworks entry. Spend is bounded by the balance the consumer funds at the provider, so keep automatic top-up off if you want that balance to be the cap. Adapter not shipped yet; scripts/fireworks-flex.sh covers one-shot calls."
     },
     "cursor": {
       "adapter": "cursor",
@@ -59,7 +59,7 @@
   },
   "lanes": {
     "coding": {
-      "_comment": "Fixed-quota agents first (Command Code, agy, Codex), then OpenCode with prepaid Fireworks credits, and Cursor last because it shares quota with chat. The agy entry is an issue hand-off for remote maintainer runs.",
+      "_comment": "Example order only: a consumer sets its own order in its own config, and the first launchable entry is used (see docs/agy-quota-and-coding-lanes.md). The agy entry is an issue hand-off for remote maintainer runs.",
       "entries": [
         {
           "agent": "goat",
@@ -104,8 +104,8 @@
         },
         {
           "agent": "agy-subscription",
-          "model": "gemini-3.8-flash-medium",
-          "model_name": "Gemini 3.8 Flash",
+          "model": "gemini-4-carbon-medium",
+          "model_name": "Gemini 4 Carbon",
           "mode": "docs"
         },
         {
@@ -121,10 +121,10 @@
       "entries": [
         {
           "agent": "agy-subscription",
-          "model": null,
-          "model_name": "Gemini 4 Hydrogen",
+          "model": "gemini-4-carbon-medium",
+          "model_name": "Gemini 4 Carbon",
           "mode": "review",
-          "_comment": "TODO: model id unverified (no run record); the maintainer confirms it locally."
+          "_comment": "Same id as the review launcher default."
         },
         {
           "agent": "goat",

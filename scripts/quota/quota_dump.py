@@ -148,7 +148,7 @@ def fireworks_records(args, captured) -> list[dict]:
 
 def commandcode_records(captured) -> list[dict]:
     return [record("commandcode-mac", "commandcode-pro-monthly", "flat", "unavailable", captured,
-                   note="Command Code (Pro plan) on the Mac workstation; usage is tracked by the "
+                   note="Command Code (Pro plan); usage is tracked by the "
                         "provider meter; no usage API, not a weekly pool")]
 
 

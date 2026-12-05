@@ -15,13 +15,16 @@ Related: [`docs/tooling-and-cost.md`](tooling-and-cost.md),
 
 | Pool | Models | Route here |
 | --- | --- | --- |
-| Gemini | Gemini 4 Neon, Carbon, and Hydrogen, plus models still in `agy` until 2026-11-30 (Gemini 4 Argon and Gemini 3.8 Flash) | Docs, multimodal work, and high-judgment tasks. The review launcher defaults to Gemini 4 Carbon (`gemini-4-carbon-medium`) |
-| Third-party | Claude Opus and Claude Sonnet, plus the GPT-OSS pool (GPT-OSS leaves `agy` on 2026-11-30) | Code changes, refactors, test fixes, review of diffs |
+| Gemini | Gemini 4 Neon, Carbon, and Hydrogen, plus any older Gemini models `agy` still lists | Docs, multimodal work, and high-judgment tasks. The review and docs launchers default to Gemini 4 Carbon (`gemini-4-carbon-medium`) |
+| Third-party | Claude Opus and Claude Sonnet, plus any other third-party pool `agy` lists | Code changes, refactors, test fixes, review of diffs |
 
 Gemini 4 Argon is not an independent pool. In `agy` it shares the general
-Gemini quota, and Antigravity removes it on 2026-11-30 (see
+Gemini quota (see
 [Choose a model](https://antigravity.google/docs/models/)). Unattended model
-checks stay on `gemini-4-argon` through the Gemini API Batch runner. That
+checks stay on `gemini-4-argon` through the Gemini API Batch runner, which a
+scheduled routine on the box runs (the repository workflow for it only tests
+the script with a fake `curl`; see
+[`scripts/README.md`](../scripts/README.md)). That
 setting is separate from the `agy` review launcher and is unchanged.
 
 Rules:
@@ -36,21 +39,45 @@ Rules:
 
 ## Coding lane order
 
-Use the first lane that has capacity, then fall through.
+The order is the consumer's data, not kit text. A consumer lists the entries
+of its `coding` lane in its agent config (`AGENT_OPS_KIT_CONFIG`, shaped like
+[`templates/agent-config.example.json`](../templates/agent-config.example.json)),
+and `scripts/agent-launch.sh` takes the first entry that is launchable, so
+moving an entry changes the priority without touching kit. Kit ships launchers
+for these kinds of entry:
 
-1. **`agy` Claude pool.** Start here for coding while the pool has headroom.
-2. **Workstation OpenCode with the Fireworks plan.** Burn the remaining
-   included Fireworks capacity, then stop. Do not buy more capacity to keep
-   this lane running.
-3. **Workstation Command Code (Pro plan).** Use
-   scripts/commandcode-wrapper.sh (login on the workstation, no API key) with
-   the pinned lane models for ordinary coding while the workstation is
-   online; when it is offline this lane is unavailable and the order falls
-   through.
+- **`agy`** (Claude or Gemini pools), on the workstation. It is the only coding
+  lane that stays there; a seat is bot-launchable only when its config says
+  `who_can_launch: bot`.
+- **OpenCode**, on the box, within the capacity of the consumer's plan (see
+  [`opencode-thrift.md`](opencode-thrift.md)).
+- **Command Code**, on the box like OpenCode, through the
+  `scripts/agents/goat` adapter. The official CLI always runs with
+  `--no-auto-update`, and the credential is injected by the environment.
+- **Fireworks**, a pay-per-use entry, through
+  [`scripts/fireworks-flex.sh`](../scripts/fireworks-flex.sh) for one-shot
+  calls. Whether to use a pay-per-use entry at all, where it sits in the order,
+  and how much balance may sit behind it are the consumer's decisions. A
+  consumer that wants a hard ceiling can fund the provider account with a
+  prepaid balance and leave automatic top-up off, so the balance is the cap;
+  that setting lives at the provider, not in kit.
 
-Fall through only when the earlier lane is exhausted or unavailable. Record the
+Fall through only when the earlier entry is exhausted or unavailable. Record the
 lane used in the job `SUMMARY` so the weekly digest can report allocation (see
 [weekly progress cost section](tooling-and-cost.md#weekly-progress-cost-section)).
+
+## Fireworks Flex launcher
+
+`scripts/fireworks-flex.sh` is a mechanism, not a policy:
+
+- It prefers a Flex router when the model has one (the default model id is a
+  Flex router; `--model` or `FIREWORKS_MODEL` overrides it).
+- It sends `reasoning_effort` as `none`, because a thinking model otherwise
+  spends the whole output cap on reasoning and returns empty content. An empty
+  answer or `finish_reason=length` exits non-zero and writes nothing.
+- Send only text that may leave for a third-party provider. The launcher
+  refuses input and answers that match the secret patterns in `policy/rules`.
+- It needs `FIREWORKS_API_KEY` in the environment and never prints it.
 
 ## Related lanes
 
