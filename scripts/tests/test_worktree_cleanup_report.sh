@@ -432,9 +432,9 @@ run_frozen() {
 # prove the quoting evaluates back to the exact paths.
 eval_command() {
   (
-    # shellcheck disable=SC2317  # called through eval below
+    # shellcheck disable=SC2317,SC2329  # called through eval below
     cargo() { printf 'cargo %s\n' "$*" >> "$eval_log"; }
-    # shellcheck disable=SC2317  # called through eval below
+    # shellcheck disable=SC2317,SC2329  # called through eval below
     git() { printf 'git %s\n' "$*" >> "$eval_log"; }
     eval "$1"
   )
