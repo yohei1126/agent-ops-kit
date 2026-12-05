@@ -44,11 +44,11 @@ Use the first lane that has capacity, then fall through.
 1. **`agy` Claude pool.** Start here for coding while the pool has headroom.
 2. **OpenCode on its included plan capacity.** Use the plan until its quota is
    spent; the plan is a subscription, so no extra capacity is bought for it.
-3. **Workstation Command Code (Pro plan).** Use
-   scripts/commandcode-wrapper.sh (login on the workstation, no API key) with
-   the pinned lane models for ordinary coding while the workstation is
-   online; when it is offline this lane is unavailable and the order falls
-   through.
+3. **Command Code (Pro plan) on the box.** Run the official CLI on the box,
+   like OpenCode, through the `scripts/agents/goat` adapter with the pinned
+   lane models for ordinary coding. The CLI always runs with
+   `--no-auto-update`, and the credential is injected by the environment.
+   `agy` is the only coding lane that stays on the workstation.
 4. **Fireworks, the last resort.** See
    [Fireworks as the last resort](#fireworks-as-the-last-resort).
 

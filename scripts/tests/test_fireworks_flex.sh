@@ -72,8 +72,26 @@ run --prompt-file "$work/prompt.txt"
 [ "$rc" = 2 ]; check "missing --out is a usage error" "$?"
 run --prompt-file "$work/nope" --out "$out"
 [ "$rc" = 2 ]; check "missing prompt file is a usage error" "$?"
-run --prompt-file "$work/prompt.txt" --out "$out" --bogus
-[ "$rc" = 2 ]; check "unknown option is a usage error" "$?"
+printf 'stale\n' > "$work/stale-usage.md"
+run --prompt-file "$work/prompt.txt" --out "$work/stale-usage.md" --bogus
+[ "$rc" = 2 ] && [ ! -e "$work/stale-usage.md" ]; check "unknown option is a usage error and removes stale output" "$?"
+printf 'stale\n' > "$work/stale-usage.md"
+run --bogus --out "$work/stale-usage.md"
+[ "$rc" = 2 ] && [ ! -e "$work/stale-usage.md" ]; check "an unknown option before --out still removes stale output" "$?"
+printf 'stale\n' > "$work/stale-usage.md"
+run --prompt-file "$work/prompt.txt" --out "$work/stale-usage.md" --model
+[ "$rc" = 2 ] && [ ! -e "$work/stale-usage.md" ]; check "a missing option value is a usage error and removes stale output" "$?"
+printf 'stale\n' > "$work/stale-usage.md"
+run --prompt-file "$work/nope" --out "$work/stale-usage.md"
+[ "$rc" = 2 ] && [ ! -e "$work/stale-usage.md" ]; check "a missing prompt file removes stale output" "$?"
+printf 'stale\n' > "$work/stale-usage.md"
+run --prompt-file "$work/prompt.txt" --out "$work/stale-usage.md" --model gpt-x
+[ "$rc" = 2 ] && [ ! -e "$work/stale-usage.md" ]; check "a bad model id removes stale output" "$?"
+cp "$work/prompt.txt" "$work/prompt-keep.txt"
+run --prompt-file "$work/prompt-keep.txt" --out "$work/prompt-keep.txt"
+[ "$rc" = 2 ] && [ -s "$work/prompt-keep.txt" ]; check "--out equal to the prompt file is refused and the file is kept" "$?"
+run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$work/pr.diff"
+[ "$rc" = 2 ] && [ -s "$work/pr.diff" ]; check "--out equal to an input file is refused and the file is kept" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --max-tokens abc
 [ "$rc" = 2 ]; check "non-numeric --max-tokens is a usage error" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort extreme

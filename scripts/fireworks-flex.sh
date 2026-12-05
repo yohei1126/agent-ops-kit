@@ -29,7 +29,7 @@ the answer text to --out.
 Options (env in brackets):
   --prompt-file FILE     Instructions (required)
   --input-file FILE      Extra text appended after the prompt; repeatable
-  --out FILE             Answer file (required); removed first and written only on success
+  --out FILE             Answer file (required); removed first thing and written only on success
   --model ID             Model id [FIREWORKS_MODEL, default
                          accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex]
   --max-tokens N         Output cap, counts reasoning too [default 8192]
@@ -57,6 +57,7 @@ model="${FIREWORKS_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1017-fl
 max_tokens=8192
 effort="none"
 dry=0
+parse_err=""
 inputs=()
 
 while [ "$#" -gt 0 ]; do
@@ -64,7 +65,7 @@ while [ "$#" -gt 0 ]; do
     -h | --help) usage; exit 0 ;;
     --dry-run) dry=1; shift ;;
     --prompt-file | --input-file | --out | --model | --max-tokens | --reasoning-effort)
-      [ "$#" -ge 2 ] || die "$1 needs a value" 2
+      if [ "$#" -lt 2 ]; then parse_err="$1 needs a value"; break; fi
       case "$1" in
         --prompt-file) prompt_file="$2" ;;
         --input-file) inputs+=("$2") ;;
@@ -74,12 +75,21 @@ while [ "$#" -gt 0 ]; do
         --reasoning-effort) effort="$2" ;;
       esac
       shift 2 ;;
-    *) die "unknown option: $1" 2 ;;
+    *) parse_err="${parse_err:-unknown option: $1}"; shift ;;
   esac
 done
 
+# A failed run must never leave an older answer behind for a caller to use, so
+# the answer file is removed as soon as it is known, before any check that can
+# refuse. A dry run changes nothing. The answer file may not be an input file.
+[ -n "$out_file" ] || die "${parse_err:---out is required}" 2
+[ "$out_file" != "$prompt_file" ] || die "--out must not be the prompt file" 2
+if [ "${#inputs[@]}" -gt 0 ]; then
+  for f in "${inputs[@]}"; do [ "$out_file" != "$f" ] || die "--out must not be an input file" 2; done
+fi
+[ "$dry" = 1 ] || rm -f "$out_file"
+[ -z "$parse_err" ] || die "$parse_err" 2
 [ -n "$prompt_file" ] || die "--prompt-file is required" 2
-[ -n "$out_file" ] || die "--out is required" 2
 [ -f "$prompt_file" ] || die "prompt file not found: $prompt_file" 2
 if [ "${#inputs[@]}" -gt 0 ]; then
   for f in "${inputs[@]}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
@@ -94,10 +104,6 @@ case "$model" in
   accounts/*) ;;
   *) die "--model must be a Fireworks id starting with accounts/" 2 ;;
 esac
-# A failed run must never leave an older answer behind for a caller to use.
-# A dry run changes nothing. This runs before every step that can refuse.
-[ "$dry" = 1 ] || rm -f "$out_file"
-
 command -v jq >/dev/null 2>&1 || die "jq is required" 3
 
 tmpd="$(mktemp -d)"

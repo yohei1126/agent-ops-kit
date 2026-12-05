@@ -35,7 +35,9 @@ the loaded config.
 
 The Command Code (Pro plan) adapter (`scripts/agents/goat/`) runs read-only
 `patch` and `review` modes and a gated `write` mode; see
-[`../docs/goat-adapter.md`](../docs/goat-adapter.md). The Mac launcher
+[`../docs/goat-adapter.md`](../docs/goat-adapter.md). The adapter runs on the
+box with an API key from the environment (its default). For a run that uses a
+workstation login instead, the launcher
 [`scripts/commandcode-wrapper.sh`](commandcode-wrapper.sh) checks the login
 and starts the adapter with it; see `scripts/commandcode-wrapper.sh --help`.
 

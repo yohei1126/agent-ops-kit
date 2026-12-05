@@ -9,7 +9,7 @@
       "who_can_launch": "bot",
       "provisioned": true,
       "overages": "never",
-      "_comment": "Fixed-quota plan (Command Code Pro plan). Runs on the Mac workstation through scripts/commandcode-wrapper.sh with the workstation login, not an API key on the box. Adapter: scripts/agents/goat (patch and review are read-only; write mode is gated, see docs/goat-adapter.md)."
+      "_comment": "Fixed-quota plan (Command Code Pro plan). Runs on the box, like OpenCode, through the adapter with the official CLI (always --no-auto-update) and an API key injected by the environment; scripts/commandcode-wrapper.sh remains for a run that uses a workstation login. Adapter: scripts/agents/goat (patch and review are read-only; write mode is gated, see docs/goat-adapter.md)."
     },
     "agy-subscription": {
       "adapter": "agy",
@@ -124,7 +124,7 @@
           "model": "gemini-4-carbon-medium",
           "model_name": "Gemini 4 Carbon",
           "mode": "review",
-          "_comment": "TODO: model id unverified (no run record); the maintainer confirms it locally."
+          "_comment": "Same id as the review launcher default."
         },
         {
           "agent": "goat",
