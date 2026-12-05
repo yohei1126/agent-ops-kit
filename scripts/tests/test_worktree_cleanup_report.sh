@@ -393,7 +393,8 @@ snapshot_tree() {
   snapshot_dir "$bare"
   snapshot_dir "$noorigin_wt"
   snapshot_dir "$badorigin_wt"
-  for extra_wt in "$work_tmp"/wt-*; do
+  for extra_wt in "$work_tmp"/wt-* "$work_tmp"/worktrees/*; do
+    [ -d "$extra_wt" ] || continue
     snapshot_dir "$extra_wt"
   done
 }
@@ -671,6 +672,24 @@ run_frozen "a full page of pull requests" --worktree "$trunc_wt" --repo example-
 expect_status "truncated: exits 0" 0
 expect_line "truncated: fails closed" "  state:         not ready: gh failure"
 expect_no_line "truncated: no cargo command" "( cd "
+
+# dirty submodule: configuration that ignores submodule changes must not hide work.
+sub_src="$work_tmp/sub-src"
+git_init "$sub_src"
+commit_file "$sub_src" "lib.txt" "submodule content"
+sub_wt="$work_tmp/wt-sub"
+git -C "$clone3" worktree add -b branch-sub "$sub_wt" >/dev/null 2>&1
+git -C "$sub_wt" -c protocol.file.allow=always submodule add -q "$sub_src" vendor/sub >/dev/null 2>&1
+git -C "$sub_wt" commit -q -m "add submodule" >/dev/null 2>&1
+cat > "$pr_dir/branch-sub.json" <<EOT
+[{"number":64,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/64","headRefOid":"$(git -C "$sub_wt" rev-parse HEAD)"}]
+EOT
+git -C "$sub_wt" config diff.ignoreSubmodules all
+printf 'changed\n' >> "$sub_wt/vendor/sub/lib.txt"
+run_frozen "dirty submodule" --worktree "$sub_wt" --repo example-org/example-repo
+expect_status "submodule: exits 0" 0
+expect_line "submodule: work inside it keeps the worktree not ready" "  state:         not ready: dirty tree"
+expect_no_line "submodule: no cargo command" "( cd "
 
 # hidden untracked: configuration hides untracked files from plain status.
 hidden_wt="$work_tmp/wt-hidden"

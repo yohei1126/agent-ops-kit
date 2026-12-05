@@ -334,7 +334,7 @@ report_one() {
   fi
   r_branch="${ref#refs/heads/}"
 
-  if ! st="$(git --no-optional-locks -C "$wt" status --porcelain --untracked-files=all 2>/dev/null)"; then
+  if ! st="$(git --no-optional-locks -C "$wt" status --porcelain --untracked-files=all --ignore-submodules=none 2>/dev/null)"; then
     st="unreadable"
   fi
   if [ -n "$st" ]; then
