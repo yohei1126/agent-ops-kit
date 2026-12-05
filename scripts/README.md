@@ -292,7 +292,9 @@ scripts/worktree-cleanup-report.sh --root "$HOME/agy-work"
 
 A worktree is ready for cleanup only when its checked-out branch has a MERGED
 or CLOSED pull request, its tree has no uncommitted or untracked change, and
-no commit sits outside every remote-tracking ref. Anything else is listed as
+no commit sits outside every remote-tracking ref (unless HEAD is exactly the
+head the pull request recorded, which covers a branch deleted on the remote
+after a squash merge). Anything else is listed as
 not ready with the reason (open or draft pull request, no pull request, dirty
 tree, unpushed commits, detached head, main working tree, or a gh problem) and
 prints no commands.

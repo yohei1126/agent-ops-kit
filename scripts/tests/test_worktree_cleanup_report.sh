@@ -503,7 +503,7 @@ expect_empty_err "merged: clean run prints no stderr"
 expect_gh_calls "merged: one gh call" 1
 expect_gh_readonly "merged: gh only lists pull requests"
 expect_gh_line "merged: gh receives the exact read-only argv" \
-  "pr list --repo example-org/example-repo --head branch-merged --state all --json number,state,isDraft,url"
+  "pr list --repo example-org/example-repo --head branch-merged --state all --json number,state,isDraft,url,headRefOid"
 
 : > "$eval_log"
 eval_command "$(printf '%s\n' "$out" | grep -F "( cd " | sed 's/^ *//')"
@@ -581,6 +581,27 @@ expect_line "unpushed: pull request row" "  pull request:  #46 MERGED https://ex
 expect_line "unpushed: reason" "  state:         not ready: unpushed commits"
 expect_no_line "unpushed: no cargo command" "( cd "
 expect_gh_calls "unpushed: one gh call" 1
+
+# squashed: the branch was merged and deleted on the remote, so its commit sits
+# on no remote-tracking ref, but HEAD is exactly the head the pull request
+# recorded. That is pushed work, so the worktree is ready. A second commit on
+# top of that head is not.
+squashed_wt="$work_tmp/wt-squashed"
+git -C "$clone3" worktree add -b branch-squashed "$squashed_wt" >/dev/null 2>&1
+commit_file "$squashed_wt" "src/lib.rs" "pub fn q() {}"
+squashed_head="$(git -C "$squashed_wt" rev-parse HEAD)"
+cat > "$pr_dir/branch-squashed.json" <<EOT
+[{"number":51,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/51","headRefOid":"$squashed_head"}]
+EOT
+run_frozen "squashed and deleted" --worktree "$squashed_wt" --repo example-org/example-repo
+expect_status "squashed: exits 0" 0
+expect_line "squashed: ready when HEAD is the recorded pull request head" "  state:         ready for cleanup"
+expect_line "squashed: remove command" "    git -C '$clone3' worktree remove '$squashed_wt'"
+commit_file "$squashed_wt" "src/lib.rs" "pub fn q2() {}"
+run_frozen "squashed plus a new commit" --worktree "$squashed_wt" --repo example-org/example-repo
+expect_status "squashed extra: exits 0" 0
+expect_line "squashed extra: not ready" "  state:         not ready: unpushed commits"
+expect_no_line "squashed extra: no cargo command" "( cd "
 
 run_frozen "detached head" --worktree "$root/wt-detached"
 expect_status "detached: exits 0" 0

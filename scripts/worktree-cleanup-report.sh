@@ -43,8 +43,9 @@ Options:
 
 A worktree is ready for cleanup only when its checked-out branch has a
 MERGED or CLOSED pull request, its tree has no uncommitted or untracked
-change, and no commit sits outside every remote-tracking ref (a commit that
-is on neither the remote branch nor the pull request merge is unpushed).
+change, and no commit sits outside every remote-tracking ref (unless HEAD is
+exactly the head the pull request recorded, which covers a branch deleted on
+the remote after a squash merge).
 Anything else is not ready, the row names the reason, and it prints no
 commands. Reasons: open pull request, draft pull request, no pull request,
 dirty tree, unpushed commits, detached head, main working tree, no origin
@@ -240,7 +241,8 @@ pr_fields_jq="$(cat <<'JQ'
 if type != "array" then "INVALID"
 elif length == 0 then "NONE"
 else .[0] | [((.number // 0) | tostring), (.state // ""),
-             ((.isDraft // false) | tostring), (.url // "")] | @tsv
+             ((.isDraft // false) | tostring), (.url // ""),
+             (.headRefOid // "")] | @tsv
 end
 JQ
 )"
@@ -262,7 +264,7 @@ r_remove=""
 report_one() {
   local wt="$1"
   local top_dir gd ref st origin_url gh_json pr_line
-  local pr_num pr_state pr_draft pr_url unpushed common_dir parent_dir
+  local pr_num pr_state pr_draft pr_url pr_head head_sha unpushed common_dir parent_dir
 
   r_path="$wt"
   r_branch="-"
@@ -355,7 +357,7 @@ report_one() {
   fi
 
   if ! gh_json="$(gh pr list --repo "$r_repo" --head "$r_branch" --state all \
-    --json number,state,isDraft,url </dev/null 2>/dev/null)"; then
+    --json number,state,isDraft,url,headRefOid </dev/null 2>/dev/null)"; then
     printf '%s: gh failed for %s (branch %s)\n' "$script" "$r_repo" "$r_branch" >&2
     r_reason="gh failure"
     return 0
@@ -385,7 +387,8 @@ report_one() {
   pr_state=""
   pr_draft=""
   pr_url=""
-  IFS=$'\t' read -r pr_num pr_state pr_draft pr_url <<EOF
+  pr_head=""
+  IFS=$'\t' read -r pr_num pr_state pr_draft pr_url pr_head <<EOF
 $pr_line
 EOF
   if [ -n "$pr_url" ]; then
@@ -414,8 +417,15 @@ EOF
     unpushed=""
   fi
   if [ "$unpushed" != "0" ]; then
-    r_reason="unpushed commits"
-    return 0
+    # A merged branch is often deleted on the remote, so its commits sit on
+    # no remote-tracking ref. They are still pushed when HEAD is exactly the
+    # head the pull request recorded.
+    head_sha="$(git --no-optional-locks -C "$wt" rev-parse HEAD 2>/dev/null)" ||
+      head_sha=""
+    if [ -z "$pr_head" ] || [ "$head_sha" != "$pr_head" ]; then
+      r_reason="unpushed commits"
+      return 0
+    fi
   fi
 
   if ! common_dir="$(git --no-optional-locks -C "$wt" rev-parse --git-common-dir 2>/dev/null)"; then
