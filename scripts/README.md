@@ -249,6 +249,12 @@ never comments, closes, rebases, or merges. See
 [`work-graph.sh`](work-graph.sh) prints two read-only views of stuck work; run
 `scripts/work-graph.sh --help` for its output and options.
 
+[`event-record.sh`](event-record.sh) validates and appends v1 NDJSON event
+records to a pluggable sink, and [`event-view.sh`](event-view.sh) prints a
+read-only plain-text summary of open and finished jobs (see
+[`../docs/event-stream.md`](../docs/event-stream.md) and `--help` on each
+script).
+
 [`post-review-comment.sh`](post-review-comment.sh) is the mechanical
 pre-post gate for a model-review comment: it posts one issue comment only
 when every check passes, and it never approves, merges, labels, or edits.
