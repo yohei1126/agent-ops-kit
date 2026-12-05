@@ -33,12 +33,13 @@ pool:
    local headless CLI runs (`agent -p` or `cursor-agent -p`) for features, bug
    fixes, multi-file refactors, and iterative test cycles (see
    [Code and documents](shared-rules.md#5-code-and-documents-use-different-workers)).
-   Prefer Cursor cloud coding agents for ordinary repository coding inside
-   included Cursor pools.
+   Cursor cloud coding agents are one lane among those a consumer configures;
+   the order is the consumer's own, see the
+   [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order).
 3. **Antigravity (`agy` CLI and Remote Control)**: owns document drafting,
    repository documentation updates, and lighter repository work under a
-   separate Google or Gemini authentication lane. Prefer `agy` (defaulting to
-   Gemini 3.8 Flash) whenever that lane has quota. It runs either in the
+   separate Google or Gemini authentication lane. Use `agy` (defaulting to
+   Gemini 4 Carbon) when the consumer's lane order lists it and it has quota. It runs either in the
    interactive TUI (`agy`), through Remote Control (`agy remote-control`), or
    in headless print mode (`agy -p`). Treat md-deck body prose and
    customer-facing Markdown proposals the same as repository docs: keep them on
@@ -86,10 +87,10 @@ before dispatching a batch of tasks:
 - **Separate Google or Gemini lane**: Antigravity CLI (`agy`) authenticates
   through a separate Google or Gemini lane. When the shared Grok or Cursor pool
   is tight, shift eligible documentation updates, prose reviews, and lighter
-  repository tasks to `agy`. Prefer `agy` (defaulting to Gemini 3.8 Flash,
-  `gemini-3.8-flash-medium`) for docs drafting and review; Grok drafting docs is
+  repository tasks to `agy`. Use `agy` (defaulting to Gemini 4 Carbon,
+  `gemini-4-carbon-medium`) for docs drafting and review; Grok drafting docs is
   an exception-only fallback (see
-  [Default agy model](workstation-handoffs.md#default-agy-model-gemini-38-flash)
+  [Default agy model](workstation-handoffs.md#default-agy-model-gemini-4-carbon)
   and [Plan-limited agy](workstation-handoffs.md#plan-limited-agy)).
   Prefer `agy` for **unstructured and multimodal** understanding (images,
   short video, PDF, long messy logs) so Grok Bot only routes paths and returns
@@ -114,10 +115,14 @@ before dispatching a batch of tasks:
 
 ## 4. Set spend posture to exhaust subscription pools and avoid overage
 
-Exhaust included plan and subscription usage pools for Grok Bot, Cursor, and
-related connected products before leaving capacity idle. Do not incur overage
+Use included plan and subscription usage pools for Grok Bot, Cursor, and
+related connected products, in the order the consumer's lane config sets,
+before leaving capacity idle. Do not incur overage
 charges, on-demand top-ups, or pay-as-you-go API-key fees for routine work
-unless the operator explicitly approves that spend in advance.
+unless the operator explicitly approves that spend in advance, or unless the
+consumer's own config names a pay-per-use lane whose spend is bounded at the
+provider (see
+[Fireworks Flex launcher](agy-quota-and-coding-lanes.md#fireworks-flex-launcher)).
 
 Configure an on-demand monthly spend cap whenever a tool or platform supports
 one. A fixed spend cap ensures that automated jobs halt predictably when an
@@ -127,8 +132,9 @@ names to repository files.
 
 Align each task with its best cost lane to protect quotas:
 
-- Route ordinary repository coding (features, bug fixes, refactors) to Cursor
-  cloud coding agents within included Cursor pools.
+- Route ordinary repository coding (features, bug fixes, refactors) by the
+  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order), which
+  is the consumer's configured order.
 - Route document drafting, prose reviews, and documentation maintenance to
   Antigravity CLI (`agy`) on its separate Gemini authentication lane whenever
   that lane has quota. Treat md-deck body prose and customer-facing Markdown
@@ -159,7 +165,7 @@ responses:
 
 - Pause non-urgent scheduled routines and long-running sidebar bots.
 - Shift heavy drafting and coding loops to subscription-authenticated Mac
-  `agy`, local workstation compute, or included Cursor cloud lanes.
+  `agy`, local workstation compute, or the next lane in the consumer's coding lane order.
 - Maintain a hard monthly on-demand spend cap in billing settings so top-ups
   halt predictably instead of running unbounded.
 
@@ -173,12 +179,9 @@ occurred and trace overage across products and bots, see
 Select cost-effective models and write focused briefs to get the most value out
 of every prompt:
 
-- **Default agy to Gemini 3.8 Flash**: default documentation launches in `agy`
-  to Gemini 3.8 Flash (`gemini-3.8-flash-medium`) unless the operator
-  explicitly requests another model. Smaller, fast models handle iterative
-  document edits and reviews with minimal quota use. Reserve larger or
-  high-reasoning models for explicit operator instructions or complex design
-  tasks.
+- **Default agy to Gemini 4 Carbon**: default documentation launches in `agy`
+  to Gemini 4 Carbon (`gemini-4-carbon-medium`) unless the operator
+  explicitly requests another model.
 - **Keep briefs narrow and self-contained**: define narrow deliverables,
   explicit constraints, and concrete success criteria in every brief. If a
   worker fails or hits a soft-deny, do not re-run the same brief blindly.
@@ -392,7 +395,7 @@ python3 scripts/quota/quota_dump.py --agy-capture --agy-cmd none --timeout 120
 
 Weekly progress digests may include a short cost section that states how spare
 capacity was or will be allocated: spare `agy` pool headroom, remaining
-Fireworks OpenCode capacity, and the always-on box coding model. Name pools and
+remaining pay-per-use balance, and the always-on box coding model. Name pools and
 lanes, not people or accounts.
 
 Routing and lane order live in

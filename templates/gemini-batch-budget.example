@@ -1,0 +1,16 @@
+# Monthly budget for scripts/gemini-batch.sh. Copy this file out of the kit
+# checkout, set your own numbers, and point GEMINI_BATCH_BUDGET_FILE at the copy.
+# The values below are small placeholders, not recommendations. Kit ships no
+# budget of its own: without this file every reservation is refused.
+#
+# One KEY=VALUE per line, whole numbers, all six required. Reservations are
+# upper bounds (each request is priced at its full output cap), so size the
+# token and count caps so that month_cost_microusd is the cap you expect to
+# hit first.
+month_batches=4
+month_requests=8
+month_check_requests=4
+month_in_tokens=200000
+month_out_tokens=40000
+# 1000000 microUSD is 1 USD.
+month_cost_microusd=500000

@@ -35,7 +35,9 @@ the loaded config.
 
 The Command Code (Pro plan) adapter (`scripts/agents/goat/`) runs read-only
 `patch` and `review` modes and a gated `write` mode; see
-[`../docs/goat-adapter.md`](../docs/goat-adapter.md). The Mac launcher
+[`../docs/goat-adapter.md`](../docs/goat-adapter.md). The adapter runs on the
+box with an API key from the environment (its default). For a run that uses a
+workstation login instead, the launcher
 [`scripts/commandcode-wrapper.sh`](commandcode-wrapper.sh) checks the login
 and starts the adapter with it; see `scripts/commandcode-wrapper.sh --help`.
 
@@ -50,7 +52,7 @@ Call one workstation `Shell` per phase after the brief exists under
 1. **Launch (`agy-docs-launch.sh`)**: validates that `<repo>` is a plain
    basename, verifies that `$HOME/agy-work/<repo>` exists and resolves inside
    `$HOME/agy-work`, verifies that `<brief-path>` resolves inside
-   `$HOME/agy-inbox/`, resolves the model (default `gemini-3.8-flash-medium`;
+   `$HOME/agy-inbox/`, resolves the model (default `gemini-4-carbon-medium`;
    overridden by the optional 4th argument, `AGY_DOCS_MODEL`, or `AGY_MODEL`),
    generates per-run settings (see
    [Docs launches generate per-run settings](#docs-launches-generate-per-run-settings)),
@@ -65,8 +67,8 @@ Call one workstation `Shell` per phase after the brief exists under
    scripts/agy-docs-launch.sh <repo> ~/agy-inbox/<brief>.txt [log-stem] [model]
    ```
 
-   The script defaults to Gemini 3.8 Flash (`gemini-3.8-flash-medium`) because
-   larger models exhaust Individual quota (429) more quickly. Override the
+   The script defaults to Gemini 4 Carbon (`gemini-4-carbon-medium`), the same
+   default as the review launcher. Override the
    model via the 4th argument, the `AGY_DOCS_MODEL` environment variable, or
    `AGY_MODEL` (resolved in that order).
 
@@ -262,6 +264,32 @@ public allowlisted repositories only (rules in [`../policy/rules`](../policy/rul
 and shares the monthly budget via `reserve`/`settle`/`release`/`import`; see `--help`.
 A consumer evaluation run reserves with `--job eval` (Argon, shared caps, not counted as `check`).
 
+Gemini Batch runs in production from a scheduled routine on the box, which calls
+`scripts/gemini-batch.sh run`. The workflow `.github/workflows/gemini-batch.yml`
+only tests the script with a fake `gh` and a fake `curl` on Linux and macOS
+bash 3.2; it never calls the provider, and no production run happens in
+Actions. Moving the production run to Actions is a separate decision.
+
+The monthly caps are the consumer's own values; kit ships none. Copy
+[`../templates/gemini-batch-budget.example`](../templates/gemini-batch-budget.example)
+out of the checkout, set the six caps (`month_batches`, `month_requests`,
+`month_check_requests`, `month_in_tokens`, `month_out_tokens`,
+`month_cost_microusd`), and point `GEMINI_BATCH_BUDGET_FILE` at your copy. A
+missing, unreadable, incomplete, duplicated, unknown or non-numeric entry
+refuses every reservation, so there is no default cap and no unlimited run.
+Reservations are upper bounds: each request is priced at its full output cap, so
+size the count and token caps so that the cost cap is the one you expect to hit
+first. The fixed per-request limits stay in [`../policy/rules`](../policy/rules).
+Keep your copy in your own private config, not in a public repository.
+
+[`fireworks-flex.sh`](fireworks-flex.sh) is the Fireworks launcher: one
+chat-completions call with thinking off (`reasoning_effort` `none`), a
+secret-pattern scan of the input and the answer, and a non-zero exit with no
+output file when the answer is empty or `finish_reason` is `length`. It needs
+`FIREWORKS_API_KEY`; see `--help`. Where it sits in a lane order, and any
+spend ceiling, are the consumer's own config; see
+[`../docs/agy-quota-and-coding-lanes.md`](../docs/agy-quota-and-coding-lanes.md#fireworks-flex-launcher).
+
 A consumer can opt one of its own private repositories in to model checks. Kit
 names no private repository: the consumer lists `OWNER/REPO` in the
 `GEMINI_BATCH_PRIVATE_REPOS` environment variable (space or comma separated) or
@@ -273,12 +301,45 @@ is sent, `gitleaks` must run on the diff and pass; a finding, a missing
 `gitleaks`, or a `gitleaks` error submits nothing. Weekly jobs never read an
 opted-in repository.
 
+## Report worktrees that are safe to clean up
+
+[`worktree-cleanup-report.sh`](worktree-cleanup-report.sh) reports git
+worktrees whose pull request is merged or closed, the size of their Rust
+`target` directory, and the commands the maintainer can paste to reclaim the
+disk: a `cargo clean` run inside the worktree and a `git worktree remove` run
+from the parent clone. The script is print-only by design. It never deletes,
+prunes, cleans, or resets anything, it has no flag that deletes, and it only
+reads: `git status`, `git rev-parse`, `git worktree list`, `git remote get-url`,
+`du`, and `gh pr list`. Its tests snapshot the whole fixture tree before and
+after every mode and assert it is byte-identical.
+
+```bash
+scripts/worktree-cleanup-report.sh --worktree "$worktree_dir"
+scripts/worktree-cleanup-report.sh --root "$lanes_root"
+```
+
+A worktree is ready for cleanup only when its branch has no open pull request,
+its newest merged or closed pull request recorded exactly the current HEAD as
+its head (so nothing is unpushed and the branch name was not reused), and its
+tree has no uncommitted or untracked change. Only github.com origins are read;
+pass `--repo` for any other remote. Anything else is listed as not ready with
+the reason (open or draft pull request, no pull request, dirty tree, head
+differs from pull request, detached head, main working tree, or a gh problem)
+and prints no commands.
+
+A lane launcher or collector can call the single-worktree mode when a run
+ends. The call stays exit 0 even when gh is missing or a `gh` call fails; the
+row then shows the reason instead, so an end-of-run report never fails the
+collection. Run `scripts/worktree-cleanup-report.sh --help` for both modes,
+the tsv fields, and the exit codes.
+
 ## Prepare a coding-agent task issue
 
 Use [`agent-task-issue.sh`](agent-task-issue.sh) when a bot must write a
 coding, review, or docs task as a GitHub Issue before any coding agent
 works on it. The issue is the single task spec. For `agy`, the maintainer
-hands the issue over and runs it by hand; bots never launch `agy`.
+hands the issue over; a bot launches `agy` only through `scripts/agent-launch.sh`
+for a seat configured `who_can_launch: bot`.
 
 ```bash
 scripts/agent-task-issue.sh --agent opencode --repo OWNER/REPO \
