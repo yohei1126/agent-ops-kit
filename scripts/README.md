@@ -273,6 +273,36 @@ is sent, `gitleaks` must run on the diff and pass; a finding, a missing
 `gitleaks`, or a `gitleaks` error submits nothing. Weekly jobs never read an
 opted-in repository.
 
+## Report worktrees that are safe to clean up
+
+[`worktree-cleanup-report.sh`](worktree-cleanup-report.sh) reports git
+worktrees whose pull request is merged or closed, the size of their Rust
+`target` directory, and the commands the maintainer can paste to reclaim the
+disk: a `cargo clean` run inside the worktree and a `git worktree remove` run
+from the parent clone. The script is print-only by design. It never deletes,
+prunes, cleans, or resets anything, it has no flag that deletes, and it only
+reads: `git status`, `git rev-parse`, `git worktree list`, `git rev-list`,
+`du`, and `gh pr list`. Its tests snapshot the whole fixture tree before and
+after every mode and assert it is byte-identical.
+
+```bash
+scripts/worktree-cleanup-report.sh --worktree "$worktree_dir"
+scripts/worktree-cleanup-report.sh --root "$HOME/agy-work"
+```
+
+A worktree is ready for cleanup only when its checked-out branch has a MERGED
+or CLOSED pull request, its tree has no uncommitted or untracked change, and
+no commit sits outside every remote-tracking ref. Anything else is listed as
+not ready with the reason (open or draft pull request, no pull request, dirty
+tree, unpushed commits, detached head, main working tree, or a gh problem) and
+prints no commands.
+
+A lane launcher or collector can call the single-worktree mode when a run
+ends. The call stays exit 0 even when gh is missing or a `gh` call fails; the
+row then shows the reason instead, so an end-of-run report never fails the
+collection. Run `scripts/worktree-cleanup-report.sh --help` for both modes,
+the tsv fields, and the exit codes.
+
 ## Prepare a coding-agent task issue
 
 Use [`agent-task-issue.sh`](agent-task-issue.sh) when a bot must write a
