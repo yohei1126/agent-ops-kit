@@ -377,7 +377,7 @@ snapshot_dir() {
     cd "$1" || exit 1
     find . -type f -print | LC_ALL=C sort |
     while IFS= read -r f; do
-      printf '%s %s\n' "$(wc -c < "$f" | tr -d ' ')" "$f"
+      printf '%s %s\n' "$(cksum < "$f")" "$f"
     done
   )
 }
@@ -393,6 +393,9 @@ snapshot_tree() {
   snapshot_dir "$bare"
   snapshot_dir "$noorigin_wt"
   snapshot_dir "$badorigin_wt"
+  for extra_wt in "$work_tmp"/wt-*; do
+    snapshot_dir "$extra_wt"
+  done
 }
 
 run_frozen() {
@@ -506,7 +509,7 @@ expect_empty_err "merged: clean run prints no stderr"
 expect_gh_calls "merged: one gh call" 1
 expect_gh_readonly "merged: gh only lists pull requests"
 expect_gh_line "merged: gh receives the exact read-only argv" \
-  "pr list --repo example-org/example-repo --head branch-merged --state all --json number,state,isDraft,url,headRefOid"
+  "pr list --repo example-org/example-repo --head branch-merged --state all --limit 100 --json number,state,isDraft,url,headRefOid"
 
 : > "$eval_log"
 eval_command "$(printf '%s\n' "$out" | grep -F "( cd " | sed 's/^ *//')"
@@ -648,6 +651,26 @@ expect_status "newest: exits 0" 0
 expect_line "newest: names the newest pull request" "  pull request:  #71 CLOSED https://example.com/pulls/71"
 expect_line "newest: not ready" "  state:         not ready: head differs from pull request"
 expect_no_line "newest: no cargo command" "( cd "
+
+# truncated: a full page of pull requests might hide an open one, so fail closed.
+trunc_wt="$work_tmp/wt-trunc"
+git -C "$clone3" worktree add -b branch-trunc "$trunc_wt" >/dev/null 2>&1
+commit_file "$trunc_wt" "src/lib.rs" "pub fn t() {}"
+trunc_head="$(git -C "$trunc_wt" rev-parse HEAD)"
+{
+  printf '['
+  i=1
+  while [ "$i" -le 100 ]; do
+    [ "$i" -gt 1 ] && printf ','
+    printf '{"number":%d,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/%d","headRefOid":"%s"}' "$i" "$i" "$trunc_head"
+    i=$((i + 1))
+  done
+  printf ']\n'
+} > "$pr_dir/branch-trunc.json"
+run_frozen "a full page of pull requests" --worktree "$trunc_wt" --repo example-org/example-repo
+expect_status "truncated: exits 0" 0
+expect_line "truncated: fails closed" "  state:         not ready: gh failure"
+expect_no_line "truncated: no cargo command" "( cd "
 
 # hidden untracked: configuration hides untracked files from plain status.
 hidden_wt="$work_tmp/wt-hidden"

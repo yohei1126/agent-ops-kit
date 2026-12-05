@@ -249,6 +249,7 @@ def fields: [((.number // 0) | tostring), (.state // ""),
              ((.isDraft // false) | tostring), (.url // ""),
              (.headRefOid // "")] | @tsv;
 if type != "array" then "INVALID"
+elif length >= 100 then "INVALID"
 elif length == 0 then "NONE"
 else
   ([.[] | select(.state == "OPEN")][0]) as $open
@@ -370,7 +371,7 @@ report_one() {
     return 0
   fi
 
-  if ! gh_json="$(gh pr list --repo "$r_repo" --head "$r_branch" --state all \
+  if ! gh_json="$(gh pr list --repo "$r_repo" --head "$r_branch" --state all --limit 100 \
     --json number,state,isDraft,url,headRefOid </dev/null 2>/dev/null)"; then
     printf '%s: gh failed for %s (branch %s)\n' "$script" "$r_repo" "$r_branch" >&2
     r_reason="gh failure"
