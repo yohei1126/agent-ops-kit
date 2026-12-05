@@ -239,6 +239,132 @@ expect_out "17: exit 1" "1  any FAIL"
 expect_out "17: exit 2" "2  usage error"
 expect_out "17: exit 3" "3  git missing"
 
+# 18. CI mode (DEV_LOOP_CI=1): read the model-check comment posted for the head.
+stub_bin="$work_tmp/bin"
+mkdir -p "$stub_bin" "$work_tmp/ctmp"
+cat >"$stub_bin/gh" <<'SH'
+#!/bin/sh
+if [ -n "${FAKE_GH_FAIL:-}" ]; then
+  printf 'HTTP 404: not found\n' >&2
+  exit 1
+fi
+printf '%s\n' "$*" >>"$FAKE_GH_ARGV"
+cat "$FAKE_GH_JSON"
+SH
+chmod +x "$stub_bin/gh"
+unset DEV_LOOP_CI DEV_LOOP_PR DEV_LOOP_EXPECT_HEAD DEV_LOOP_CI_REQUIRE_COMMENT GITHUB_EVENT_PATH GITHUB_REPOSITORY
+
+# cfix <name> <live head> <comments as a JSON array>
+cfix() {
+  printf '{"headRefOid":"%s","comments":%s}\n' "$2" "$3" >"$work_tmp/$1.json"
+}
+# cbody <first line> <marker line> <text>: a JSON comment body
+cbody() {
+  printf '%s\n%s\n\n%s\n' "$1" "$2" "$3" | jq -Rs '.'
+}
+other="1111111111111111111111111111111111111111"
+good_body="$(cbody 'Model: reviewer-a' "model-check-head: $sha" 'Fine at a/b.sh:2 and a/b.sh:3.')"
+bad_body="$(cbody 'Model: reviewer-a' "model-check-head: $sha" 'Wrong place a/b.sh:99.')"
+batch_body="$(cbody 'Model: reviewer-b' "gemini-batch-head: ${sha:0:12}" 'See a/b.sh:1.')"
+stale_body="$(cbody 'Model: reviewer-a' "model-check-head: $other" 'Old note a/b.sh:99.')"
+plain_body="$(printf '%s\n' "model-check-head: $sha" | jq -Rs '.')"
+cfix c_good "$sha" "[{\"body\":$good_body,\"createdAt\":\"2026-12-01T10:00:00Z\"}]"
+cfix c_bad "$sha" "[{\"body\":$bad_body,\"createdAt\":\"2026-12-01T10:00:00Z\"}]"
+cfix c_batch "$sha" "[{\"body\":$batch_body,\"createdAt\":\"2026-12-01T10:00:00Z\"}]"
+cfix c_none "$sha" "[]"
+cfix c_stale "$sha" "[{\"body\":$stale_body,\"createdAt\":\"2026-12-01T10:00:00Z\"},{\"body\":$plain_body,\"createdAt\":\"2026-12-01T11:00:00Z\"}]"
+cfix c_latest "$sha" "[{\"body\":$bad_body,\"createdAt\":\"2026-12-01T10:00:00Z\"},{\"body\":$good_body,\"createdAt\":\"2026-12-01T11:00:00Z\"}]"
+cfix c_latest_bad "$sha" "[{\"body\":$good_body,\"createdAt\":\"2026-12-01T10:00:00Z\"},{\"body\":$bad_body,\"createdAt\":\"2026-12-01T11:00:00Z\"}]"
+cfix c_moved "$other" "[{\"body\":$good_body,\"createdAt\":\"2026-12-01T10:00:00Z\"}]"
+printf 'not json\n' >"$work_tmp/c_garbage.json"
+
+# ci_gate <fixture> <VAR=value>... -- <gate args>
+ci_gate() {
+  local fixture_name="$1" envs=()
+  shift
+  while [ "$1" != "--" ]; do
+    envs+=("$1")
+    shift
+  done
+  shift
+  : >"$err_file"
+  out="$(env DEV_LOOP_CI=1 TMPDIR="$work_tmp/ctmp" ${envs[@]+"${envs[@]}"} PATH="$stub_bin:$PATH" FAKE_GH_JSON="$work_tmp/$fixture_name.json" \
+    FAKE_GH_ARGV="$work_tmp/gh.argv" "$BASH" "$gate" "$@" 2>"$err_file")"
+  status=$?
+  err="$(cat "$err_file")"
+}
+rm -f "$work_tmp/gh.argv"
+ci_gate c_good DEV_LOOP_PR=7 GITHUB_REPOSITORY=acme/widgets -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a posted comment with good citations passes" 0
+expect_out "18: counts the citations" "2 citations, 0 bad"
+if grep -q 'pr view 7 --repo acme/widgets --json headRefOid,comments' "$work_tmp/gh.argv"; then
+  ok "18: gh read the pull request comments"
+else
+  bad "18: gh read the pull request comments" "$(cat "$work_tmp/gh.argv" 2>/dev/null)"
+fi
+ci_gate c_bad DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a bad path:line in the posted comment fails" 1
+expect_out "18: names the bad citation" "past the end"
+ci_gate c_batch DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a gemini-batch head marker counts" 0
+ci_gate c_stale DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a comment for another head or without Model: is ignored (SKIP)" 0
+expect_regex "18: skip row" "^RC +review-citations +SKIP +no model-check comment for ${sha:0:7} yet"
+ci_gate c_latest DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: the latest matching comment wins (good)" 0
+ci_gate c_latest_bad DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: the latest matching comment wins (bad)" 1
+ci_gate c_none DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: no comment yet is a SKIP by default" 0
+expect_regex "18: no comment skip row" "^RC +review-citations +SKIP"
+ci_gate c_none DEV_LOOP_PR=7 DEV_LOOP_CI_REQUIRE_COMMENT=1 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: no comment fails when DEV_LOOP_CI_REQUIRE_COMMENT=1" 1
+expect_regex "18: no comment fail row" "^RC +review-citations +FAIL +no model-check comment"
+ci_gate c_moved DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a live head that moved fails" 1
+expect_regex "18: head row" "^RC +head +FAIL"
+git -C "$dir" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m next
+ci_gate c_good DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a checkout at another head fails" 1
+ci_gate c_none DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a missing comment does not SKIP when the checkout is elsewhere" 1
+expect_regex "18: checkout fail row when the comment is missing" "^RC +checkout +FAIL"
+git -C "$dir" reset -q --hard "$sha"
+ci_gate c_good DEV_LOOP_PR=7 DEV_LOOP_EXPECT_HEAD="${sha:0:10}" -- --check review-citations --repo "$dir"
+expect_status "18: DEV_LOOP_EXPECT_HEAD works" 0
+printf '{"pull_request":{"number":7,"head":{"sha":"%s"}}}\n' "$sha" >"$work_tmp/event.json"
+ci_gate c_good GITHUB_EVENT_PATH="$work_tmp/event.json" -- --check review-citations --repo "$dir"
+expect_status "18: pull request and head come from the event file" 0
+ci_gate c_good -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a missing pull request exits 2" 2
+ci_gate c_good DEV_LOOP_PR=7 -- --check review-citations --repo "$dir"
+expect_status "18: a missing head exits 2" 2
+ci_gate c_good DEV_LOOP_PR=x -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a non-numeric pull request exits 2" 2
+ci_gate c_good DEV_LOOP_PR=7 GITHUB_REPOSITORY=bad -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a bad GITHUB_REPOSITORY exits 2" 2
+ci_gate c_good DEV_LOOP_PR=7 DEV_LOOP_CI=2 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a bad DEV_LOOP_CI value exits 2" 2
+ci_gate c_garbage DEV_LOOP_PR=7 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: unreadable gh output exits 3" 3
+ci_gate c_good DEV_LOOP_PR=7 FAKE_GH_FAIL=1 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: a gh failure exits 3" 3
+rm -f "$work_tmp/gh.argv"
+ci_gate c_none -- --check review-citations --repo "$dir" --comment "$work_tmp/valid.md" --expect-head "$sha"
+expect_status "18: --comment still works in CI mode" 0
+expect_out "18: --comment is checked as before" "6 citations, 0 bad"
+ci_gate c_none DEV_LOOP_CI=2 -- --check review-citations --repo "$dir" --comment "$work_tmp/valid.md" --expect-head "$sha"
+expect_status "18: a bad DEV_LOOP_CI value exits 2 even with --comment" 2
+if [ -e "$work_tmp/gh.argv" ]; then bad "18: --comment does not call gh" "gh was called"; else ok "18: --comment does not call gh"; fi
+ci_gate c_none DEV_LOOP_CI=0 -- --check review-citations --repo "$dir" --expect-head "$sha"
+expect_status "18: DEV_LOOP_CI=0 still needs --comment" 2
+leftover="$(find "$work_tmp/ctmp" -type f | wc -l | tr -d ' ')"
+if [ "$leftover" = 0 ]; then ok "18: no temp files left behind"; else bad "18: no temp files left behind" "$leftover"; fi
+run_gate --check review-citations --help
+expect_out "18: help documents CI mode" "DEV_LOOP_CI=1"
+expect_out "18: help documents the fail-closed switch" "DEV_LOOP_CI_REQUIRE_COMMENT=1"
+expect_out "18: help documents the SKIP" "SKIP row and exit 0"
+
 printf 'review-citations tests: %s passed, %s failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
   exit 1
