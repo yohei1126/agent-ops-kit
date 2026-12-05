@@ -38,8 +38,8 @@ pool:
    [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order).
 3. **Antigravity (`agy` CLI and Remote Control)**: owns document drafting,
    repository documentation updates, and lighter repository work under a
-   separate Google or Gemini authentication lane. Prefer `agy` (defaulting to
-   Gemini 4 Carbon) whenever that lane has quota. It runs either in the
+   separate Google or Gemini authentication lane. Use `agy` (defaulting to
+   Gemini 4 Carbon) when the consumer's lane order lists it and it has quota. It runs either in the
    interactive TUI (`agy`), through Remote Control (`agy remote-control`), or
    in headless print mode (`agy -p`). Treat md-deck body prose and
    customer-facing Markdown proposals the same as repository docs: keep them on
@@ -87,7 +87,7 @@ before dispatching a batch of tasks:
 - **Separate Google or Gemini lane**: Antigravity CLI (`agy`) authenticates
   through a separate Google or Gemini lane. When the shared Grok or Cursor pool
   is tight, shift eligible documentation updates, prose reviews, and lighter
-  repository tasks to `agy`. Prefer `agy` (defaulting to Gemini 4 Carbon,
+  repository tasks to `agy`. Use `agy` (defaulting to Gemini 4 Carbon,
   `gemini-4-carbon-medium`) for docs drafting and review; Grok drafting docs is
   an exception-only fallback (see
   [Default agy model](workstation-handoffs.md#default-agy-model-gemini-4-carbon)
@@ -115,8 +115,9 @@ before dispatching a batch of tasks:
 
 ## 4. Set spend posture to exhaust subscription pools and avoid overage
 
-Exhaust included plan and subscription usage pools for Grok Bot, Cursor, and
-related connected products before leaving capacity idle. Do not incur overage
+Use included plan and subscription usage pools for Grok Bot, Cursor, and
+related connected products, in the order the consumer's lane config sets,
+before leaving capacity idle. Do not incur overage
 charges, on-demand top-ups, or pay-as-you-go API-key fees for routine work
 unless the operator explicitly approves that spend in advance, or unless the
 consumer's own config names a pay-per-use lane whose spend is bounded at the

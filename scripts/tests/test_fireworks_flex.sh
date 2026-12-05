@@ -39,7 +39,7 @@ done
 [ "$cfg" = 1 ] && cat > "$MOCK_DIR/config.stdin"
 [ -n "$data" ] && cp "$data" "$MOCK_DIR/request.json"
 echo x >> "$MOCK_DIR/calls"
-if [ "${MOCK_CURL_FAIL:-0}" = 1 ]; then echo "curl: (6) could not resolve" >&2; exit 6; fi
+if [ "${MOCK_CURL_FAIL:-0}" = 1 ]; then echo "curl: (6) could not resolve ${MOCK_CURL_ECHO:-}" >&2; exit 6; fi
 cp "$MOCK_BODY" "$out"
 printf '%s' "${MOCK_CODE:-200}"
 FAKE
@@ -58,6 +58,7 @@ out="$work/out/COMMENT.md"
 body() { printf '%s' "$1" > "$work/body.json"; export MOCK_BODY="$work/body.json"; }
 ok_body='{"choices":[{"message":{"content":"Findings: 0 blocker.\nVerdict: PASS"},"finish_reason":"stop"}],"usage":{"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":0}}}'
 run() { # runs the launcher; sets rc, so, se
+  [ ! -f "$MOCK_DIR/calls" ] || cat "$MOCK_DIR/calls" >> "$MOCK_DIR/calls.all"
   rm -f "$MOCK_DIR/calls" "$MOCK_DIR/request.json" "$MOCK_DIR/argv.log" "$MOCK_DIR/config.stdin"
   so="$("$ff" "$@" 2>"$work/se")"; rc=$?; se="$(cat "$work/se")"
 }
@@ -110,7 +111,7 @@ run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort extreme
 [ "$rc" = 2 ]; check "unknown reasoning effort is a usage error" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --model gpt-x
 [ "$rc" = 2 ]; check "non-Fireworks model id is a usage error" "$?"
-[ "$(calls)" = 0 ]; check "usage errors send nothing" "$?"
+[ "$(calls)" = 0 ] && [ ! -s "$MOCK_DIR/calls.all" ]; check "usage errors send nothing, in every case of this section" "$?"
 
 printf '== request ==\n'
 body "$ok_body"
@@ -171,6 +172,15 @@ body "$ok_body"
 MOCK_CURL_FAIL=1 run --prompt-file "$work/prompt.txt" --out "$out"
 [ "$rc" = 3 ]; check "curl failure: exit 3" "$?"
 
+# Text from the network that echoes the key never reaches stderr.
+body "{\"error\":{\"message\":\"invalid key $KEY\"}}"
+MOCK_CODE=401 run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ]; check "an HTTP error that echoes the key exits 3" "$?"
+case "$se" in *"$KEY"*) bad "provider message is redacted" "the key reached stderr" ;; *"[redacted]"*) ok "provider message is redacted" ;; *) bad "provider message is redacted" "$se" ;; esac
+body "$ok_body"
+MOCK_CURL_FAIL=1 MOCK_CURL_ECHO="key=$KEY" run --prompt-file "$work/prompt.txt" --out "$out"
+case "$se" in *"$KEY"*) bad "curl diagnostic is redacted" "the key reached stderr" ;; *"[redacted]"*) ok "curl diagnostic is redacted" ;; *) bad "curl diagnostic is redacted" "$se" ;; esac
+
 unset FIREWORKS_API_KEY
 printf 'stale\n' > "$work/stale-key.md"
 run --prompt-file "$work/prompt.txt" --out "$work/stale-key.md"
@@ -213,6 +223,7 @@ case "$so" in *"reasoning_effort=none"*) ok "dry run reports the effort" ;; *) b
 # A valid policy file with no secret pattern is also refused, not scanned clean.
 printf 'id=only.permit\neffect=permit\nprincipal=*\naction=other.action\nresource=*\n' > "$work/policy-broken/rules"
 rm -f "$MOCK_DIR/calls"
+printf 'stale\n' > "$out"
 POLICY_RULES="$work/policy-broken/rules" "$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
 [ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && [ ! -e "$out" ] && grep -q 'pattern list is empty' "$work/se2"; check "a valid policy with no secret patterns refuses the run and removes stale output" "$?"
 

@@ -119,8 +119,8 @@ safely (see [`tooling-and-cost.md`](tooling-and-cost.md) for cost-lane details):
 3. **Antigravity (`agy` and Remote Control)**: secondary tool that owns document
    drafting, repository documentation updates, and prose reviews on the Google
    or Gemini authentication lane. Do not use `agy` for code verification,
-   builds, or smoke tests. Prefer `agy` (defaulting to Gemini 4 Carbon)
-   whenever that lane has quota. Keep all local `agy` checkouts strictly under
+   builds, or smoke tests. Use `agy` (defaulting to Gemini 4 Carbon)
+   when the consumer's lane order lists it and it has quota. Keep all local `agy` checkouts strictly under
    `~/agy-work/<repo>` (never `~/work/...`; see
    [Fixed checkout roots](workstation-handoffs.md#fixed-checkout-roots)).
 4. **Local workstation hardware**: runs Apple Silicon Metal and MPS workloads,

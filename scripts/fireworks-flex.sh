@@ -49,6 +49,13 @@ input, 2 usage error, 3 provider or dependency error.
 USAGE
 }
 
+# redact TEXT: removes the exact API key from text that came from the network, so
+# a provider or curl message that echoes it cannot reach the terminal or a log.
+redact() {
+  local t="$1"
+  [ -z "${FIREWORKS_API_KEY:-}" ] || t="${t//"$FIREWORKS_API_KEY"/[redacted]}"
+  printf '%s' "$t"
+}
 die() { printf '%s: %s\n' "$script" "$1" >&2; exit "${2:-1}"; }
 
 prompt_file=""
@@ -177,10 +184,11 @@ code="$(printf 'header = "Authorization: Bearer %s"\n' "$FIREWORKS_API_KEY" |
   curl -sS -o "$tmpd/response.json" -w '%{http_code}' --config - \
     -H 'Content-Type: application/json' --data-binary "@$tmpd/request.json" \
     "$base/chat/completions" 2>"$tmpd/curl.err")" || {
-  die "request failed: $(tr -d '\n' < "$tmpd/curl.err" | cut -c1-200)" 3
+  die "request failed: $(redact "$(tr -d '\n' < "$tmpd/curl.err")" | cut -c1-200)" 3
 }
 if [ "$code" != 200 ]; then
   msg="$(jq -r '.error.message // .error // empty' "$tmpd/response.json" 2>/dev/null | head -c 300 || true)"
+  msg="$(redact "$msg")"
   die "provider returned HTTP $code: ${msg:-no message}" 3
 fi
 
