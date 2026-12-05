@@ -91,16 +91,16 @@ f2="$work_tmp/events-part2.ndjson"
 
 # Fixed reference clock: 2026-03-01T12:30:00Z, stale threshold 900s (15m).
 cat > "$f1" <<'EOF'
-{"v":1,"id":"e1","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-working","lane":"coding","agent":"goat","repo":"example/widgets"}
+{"v":1,"id":"e1","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-working","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e2","ts":"2026-03-01T12:25:00Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-working"}
 {"v":1,"id":"e3","ts":"2026-03-01T12:20:00Z","kind":"job.queued","actor":"cost-ops","host":"box","job":"job-queued","lane":"docs","repo":"example/widgets"}
 {"v":1,"id":"e4","ts":"2026-03-01T12:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-needs-you","lane":"docs","agent":"agy-subscription","repo":"example/widgets"}
 {"v":1,"id":"e5","ts":"2026-03-01T12:10:00Z","kind":"job.stopped","actor":"runner-1","host":"mac","job":"job-needs-you","outcome":"stopped","reason":"soft-deny"}
-{"v":1,"id":"e6","ts":"2026-03-01T11:50:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-failed","lane":"coding","agent":"goat","repo":"example/widgets"}
+{"v":1,"id":"e6","ts":"2026-03-01T11:50:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-failed","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e7","ts":"2026-03-01T11:55:00Z","kind":"job.stopped","actor":"runner-1","host":"mac","job":"job-failed","outcome":"failed","reason":"ci-failed"}
-{"v":1,"id":"e8","ts":"2026-03-01T11:40:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-stale-hb","lane":"coding","agent":"goat","repo":"example/widgets"}
+{"v":1,"id":"e8","ts":"2026-03-01T11:40:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-stale-hb","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e9","ts":"2026-03-01T11:45:00Z","kind":"job.heartbeat","actor":"runner-1","host":"mac","job":"job-stale-hb"}
-{"v":1,"id":"e10","ts":"2026-03-01T10:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-done-derived","lane":"coding","agent":"goat","repo":"example/widgets"}
+{"v":1,"id":"e10","ts":"2026-03-01T10:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-done-derived","lane":"coding","agent":"opencode","repo":"example/widgets"}
 {"v":1,"id":"e11","ts":"2026-03-01T11:00:00Z","kind":"job.started","actor":"runner-1","host":"mac","job":"job-done-explicit","lane":"docs","agent":"agy-subscription","repo":"example/widgets"}
 EOF
 
