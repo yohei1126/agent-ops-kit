@@ -96,11 +96,21 @@ fi
 if [ "${#inputs[@]}" -gt 0 ]; then
   for f in "${inputs[@]}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
 fi
-case "$max_tokens" in '' | *[!0-9]* | 0) die "--max-tokens must be a positive integer" 2 ;; esac
+# Numbers are normalized as decimal first (010 is 10, 000 is zero), so the JSON
+# below never gets a leading-zero literal and zero is refused after normalizing.
+case "$max_tokens" in '' | *[!0-9]*) die "--max-tokens must be a positive integer" 2 ;; esac
+[ "${#max_tokens}" -le 9 ] || die "--max-tokens is too large" 2
+max_tokens=$((10#$max_tokens))
+[ "$max_tokens" -gt 0 ] || die "--max-tokens must be a positive integer" 2
 case "$effort" in
   none | low | medium | high) effort_json="\"$effort\"" ;;
-  '' | *[!0-9]* | 0) die "--reasoning-effort must be none, low, medium, high or a positive integer" 2 ;;
-  *) effort_json="$effort" ;;
+  '' | *[!0-9]*) die "--reasoning-effort must be none, low, medium, high or a positive integer" 2 ;;
+  *)
+    [ "${#effort}" -le 9 ] || die "--reasoning-effort is too large" 2
+    effort=$((10#$effort))
+    [ "$effort" -gt 0 ] || die "--reasoning-effort must be none, low, medium, high or a positive integer" 2
+    effort_json="$effort"
+    ;;
 esac
 case "$model" in
   accounts/*) ;;

@@ -136,7 +136,7 @@ out="$(agent_config_select coding bot)"
 expect_eq "5: coding bot selects the first bot entry" "$out" "goat"
 # The shipped example order (a consumer sets its own).
 out="$(jq -r '[.lanes.coding.entries[].agent] | join(" ")' "$example")"
-expect_eq "5: coding lane order puts fixed-quota agents first" "$out" \
+expect_eq "5: the shipped example coding lane order" "$out" \
   "goat agy-subscription codex opencode-fireworks cursor"
 out="$(jq -r '[.lanes.docs.entries[].agent] | join(" ")' "$example")"
 expect_eq "5: docs lane order" "$out" "goat agy-subscription opencode-fireworks"

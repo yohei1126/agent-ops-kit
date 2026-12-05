@@ -180,9 +180,7 @@ of every prompt:
 
 - **Default agy to Gemini 4 Carbon**: default documentation launches in `agy`
   to Gemini 4 Carbon (`gemini-4-carbon-medium`) unless the operator
-  explicitly requests another model. Reserve the third-party model pool
-  (Claude) for heavy refactors and adversarial design review, as in the
-  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order).
+  explicitly requests another model.
 - **Keep briefs narrow and self-contained**: define narrow deliverables,
   explicit constraints, and concrete success criteria in every brief. If a
   worker fails or hits a soft-deny, do not re-run the same brief blindly.

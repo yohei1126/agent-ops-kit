@@ -348,7 +348,9 @@ load_budget() {
   [ -n "$f" ] || { log "GEMINI_BATCH_BUDGET_FILE is not set; refused" >&2; return 1; }
   [ -r "$f" ] || { log "GEMINI_BATCH_BUDGET_FILE is not readable; refused" >&2; return 1; }
   while IFS= read -r line || [ -n "$line" ]; do
-    line="$(printf '%s' "${line%%#*}" | tr -d ' \t\r')"
+    line="${line%%#*}"
+    line="${line#"${line%%[![:space:]]*}"}"
+    line="${line%"${line##*[![:space:]]}"}"
     [ -n "$line" ] || continue
     case "$line" in *=*) ;; *) log "budget file: line without KEY=VALUE; refused" >&2; return 1 ;; esac
     k="${line%%=*}"; v="${line#*=}"

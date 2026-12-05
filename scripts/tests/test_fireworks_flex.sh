@@ -97,6 +97,13 @@ run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$work/p
 ln -sf "$work/pr.diff" "$work/pr-link.diff"
 run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$work/pr-link.diff"
 [ "$rc" = 2 ] && [ -s "$work/pr.diff" ]; check "a link to an input file as --out is refused and the file is kept" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --max-tokens 000
+[ "$rc" = 2 ]; check "a zero max-tokens written with leading zeros is refused" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort 000
+[ "$rc" = 2 ]; check "a zero reasoning effort written with leading zeros is refused" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --max-tokens 010 --reasoning-effort 0010 --dry-run
+[ "$rc" = 0 ]; check "leading-zero numbers are normalized and accepted" "$?"
+case "$so$se" in *"max_tokens=10 "*"reasoning_effort=10 "*) ok "leading-zero numbers print as decimal" ;; *) bad "leading-zero numbers print as decimal" "$so$se" ;; esac
 run --prompt-file "$work/prompt.txt" --out "$out" --max-tokens abc
 [ "$rc" = 2 ]; check "non-numeric --max-tokens is a usage error" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort extreme

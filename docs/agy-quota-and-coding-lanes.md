@@ -15,11 +15,11 @@ Related: [`docs/tooling-and-cost.md`](tooling-and-cost.md),
 
 | Pool | Models | Route here |
 | --- | --- | --- |
-| Gemini | Gemini 4 Neon, Carbon, and Hydrogen, plus models still in `agy` until 2026-11-30 (Gemini 4 Argon and Gemini 3.8 Flash) | Docs, multimodal work, and high-judgment tasks. The review and docs launchers default to Gemini 4 Carbon (`gemini-4-carbon-medium`) |
-| Third-party | Claude Opus and Claude Sonnet, plus the GPT-OSS pool (GPT-OSS leaves `agy` on 2026-11-30) | Code changes, refactors, test fixes, review of diffs |
+| Gemini | Gemini 4 Neon, Carbon, and Hydrogen, plus any older Gemini models `agy` still lists | Docs, multimodal work, and high-judgment tasks. The review and docs launchers default to Gemini 4 Carbon (`gemini-4-carbon-medium`) |
+| Third-party | Claude Opus and Claude Sonnet, plus any other third-party pool `agy` lists | Code changes, refactors, test fixes, review of diffs |
 
 Gemini 4 Argon is not an independent pool. In `agy` it shares the general
-Gemini quota, and Antigravity removes it on 2026-11-30 (see
+Gemini quota (see
 [Choose a model](https://antigravity.google/docs/models/)). Unattended model
 checks stay on `gemini-4-argon` through the Gemini API Batch runner, which a
 scheduled routine on the box runs (the repository workflow for it only tests

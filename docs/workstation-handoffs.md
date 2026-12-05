@@ -148,8 +148,7 @@ Default interactive and headless `agy` documentation launches to **Gemini 4
 Carbon** (`gemini-4-carbon-medium`) unless the operator explicitly specifies
 another model. The review launcher uses the same default.
 
-Heavy refactors and adversarial design review belong on the Claude pool
-instead, and an exhausted pool returns HTTP 429 (`RESOURCE_EXHAUSTED`). When
+An exhausted pool returns HTTP 429 (`RESOURCE_EXHAUSTED`). When
 Grok Bot or an operator needs an alternate model, pass it through
 [`scripts/agy-docs-launch.sh`](../scripts/agy-docs-launch.sh) as the 4th
 argument or via `AGY_DOCS_MODEL` (or `AGY_MODEL`). Do not bypass the wrapper to

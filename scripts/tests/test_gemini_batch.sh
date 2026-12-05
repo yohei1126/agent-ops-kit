@@ -604,7 +604,7 @@ gb reserve --job security --requests 2 --in-tokens 1000 --id res-sec-1
 jq -e '.batches==1 and .requests==2 and .check_requests==0 and .in_tokens==1000 and .out_tokens==16384 and .cost_microusd==62190' "$STATE/counters/$cur_month.json" >/dev/null; check "reserve updates monthly counters" "$?"
 jq -e '.status=="reserved" and .job=="security" and .reserved.out_tokens==16384' "$STATE/budget-ledger/res-sec-1.json" >/dev/null; check "reserve writes budget ledger" "$?"
 
-# reserve: over cap refuses with same policy rule as submit
+# reserve: over the consumer cap refuses and names the budget key, as submit does
 gb reserve --job check --requests 51 --in-tokens 1000 --id res-over-cap
 [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/res-over-cap.json" ]; check "reserve over cap fails closed" "$?"
 case "$err" in *budget.month_check_requests*) ok "reserve cap refusal names the key" ;; *) bad "reserve cap refusal names the key" "$err" ;; esac
@@ -723,6 +723,36 @@ sed 's/month_cost_microusd=.*/month_cost_microusd=abc/' "$budget_fixture" > "$wo
 { cat "$budget_fixture"; echo month_typo=9; } > "$work/b-unk"; budget_refuses unknown-key "$work/b-unk" "unknown key"
 printf 'month_batches 5\n' > "$work/b-noeq"; budget_refuses no-equals "$work/b-noeq" "KEY=VALUE"
 : > "$work/b-empty"; budget_refuses empty-file "$work/b-empty" "all six caps"
+# whitespace only around an entry is trimmed; inside an entry it is an error
+printf '  month_batches=50  \r\n' > "$work/b-trim"; sed '/^month_batches=/d' "$budget_fixture" >> "$work/b-trim"
+new_case
+BUDGET_FILE="$work/b-trim" gb reserve --job security --requests 1 --in-tokens 100 --id bud-trim
+[ "$rc" = 0 ]; check "budget file: spaces and CR around an entry are trimmed" "$?"
+sed 's/month_cost_microusd=.*/month_cost_microusd=5 0/' "$budget_fixture" > "$work/b-innerws"
+budget_refuses inner-space-in-value "$work/b-innerws" "whole number"
+sed 's/month_cost_microusd=.*/month_cost_micro usd=5/' "$budget_fixture" > "$work/b-innerkey"
+budget_refuses inner-space-in-key "$work/b-innerkey" "unknown key"
+# exact cap succeeds and one unit over refuses, for each of the six caps. A fresh
+# check reservation of 1 request and 1000 input tokens totals 1 batch, 1 request,
+# 1 check request, 1000 input tokens, 16384 output tokens and 165840 microUSD.
+exact_case() { # KEY EXACT_VALUE
+  local key="$1" val="$2" f="$work/b-exact"
+  sed "s/^$key=.*/$key=$val/" "$budget_fixture" > "$f"
+  new_case
+  BUDGET_FILE="$f" gb reserve --job check --requests 1 --in-tokens 1000 --id "exact-$key"
+  [ "$rc" = 0 ]; check "budget: $key exactly at its cap is accepted" "$?"
+  sed "s/^$key=.*/$key=$((val - 1))/" "$budget_fixture" > "$f"
+  new_case
+  BUDGET_FILE="$f" gb reserve --job check --requests 1 --in-tokens 1000 --id "over-$key"
+  [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/over-$key.json" ]; check "budget: $key one unit over its cap is refused" "$?"
+  case "$err" in *"budget.$key"*) ok "budget: $key refusal names the key" ;; *) bad "budget: $key refusal names the key" "$err" ;; esac
+}
+exact_case month_batches 1
+exact_case month_requests 1
+exact_case month_check_requests 1
+exact_case month_in_tokens 1000
+exact_case month_out_tokens 16384
+exact_case month_cost_microusd 165840
 # the shipped example is a valid file with small placeholder values
 new_case
 BUDGET_FILE="$repo_root/templates/gemini-batch-budget.example" gb reserve --job security --requests 1 --in-tokens 100 --id bud-example
