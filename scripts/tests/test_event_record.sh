@@ -285,6 +285,45 @@ err="$(cat "$err_file")"
 expect_status "failing sink and failing spool exits non-zero (1)" 1
 expect_err "spool write failure reports error" "could not write spool file"
 
+exec_bad_home="$work_tmp/state-exec-bad"
+mkdir -p "$exec_bad_home"
+non_exec_file="$work_tmp/non_exec.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$non_exec_file"
+
+for bad_sink_case in \
+  "internal-function|usage" \
+  "shell-builtin|eval" \
+  "leading-hyphen|-v" \
+  "directory|$work_tmp" \
+  "non-executable|$non_exec_file"
+do
+  bs_label="${bad_sink_case%%|*}"
+  bs_target="${bad_sink_case#*|}"
+  out="$(XDG_STATE_HOME="$exec_bad_home" EVENT_STREAM_SINK="exec:$bs_target" \
+    /bin/bash "$record_script" append \
+    --id "evt-bad-exec-$bs_label" --ts "2026-03-01T12:09:30Z" \
+    --kind notify.sent --actor runner --host host-1 2>"$err_file")"
+  status=$?
+  err="$(cat "$err_file")"
+  expect_status "exec sink rejects $bs_label without --strict (spools, exits 0)" 0
+  expect_err "exec sink $bs_label prints spool warning" "warning: sink failed, spooled line"
+
+  out="$(XDG_STATE_HOME="$exec_bad_home" EVENT_STREAM_SINK="exec:$bs_target" \
+    /bin/bash "$record_script" append \
+    --id "evt-bad-exec-strict-$bs_label" --ts "2026-03-01T12:09:31Z" \
+    --kind notify.sent --actor runner --host host-1 --strict 2>"$err_file")"
+  status=$?
+  err="$(cat "$err_file")"
+  expect_status "exec sink rejects $bs_label with --strict (exits 1)" 1
+  expect_err "exec sink $bs_label --strict reports error" "sink failed (strict mode)"
+done
+
+out="$(XDG_STATE_HOME="$exec_bad_home" /bin/bash "$record_script" spool 2>"$err_file")"
+status=$?
+expect_out "spool captured rejected exec sink internal-function" '"evt-bad-exec-internal-function"'
+expect_out "spool captured rejected exec sink shell-builtin" '"evt-bad-exec-shell-builtin"'
+expect_out "spool captured rejected exec sink leading-hyphen" '"evt-bad-exec-leading-hyphen"'
+
 printf '== schema refusals via validate and append ==\n'
 
 bad_ndjson="$work_tmp/bad.ndjson"
@@ -476,8 +515,10 @@ check_append_refusal "repo-too-long" "repo exceeds max length" --kind job.queued
 check_append_refusal "repo-bad-format" "bad repo format" --kind job.queued --actor bot --host h1 --repo "noslash"
 check_append_refusal "repo-trailing-lf" "bad repo format" --kind job.queued --actor bot --host h1 --repo $'a/b\n'
 check_append_refusal "issue-zero" "issue must be >= 1" --kind job.queued --actor bot --host h1 --issue 0
+check_append_refusal "issue-leading-zero" "issue must be an integer >= 1" --kind job.queued --actor bot --host h1 --issue 01
 check_append_refusal "issue-nonint" "issue must be an integer >= 1" --kind job.queued --actor bot --host h1 --issue 1.5
 check_append_refusal "pr-zero" "pr must be >= 1" --kind job.queued --actor bot --host h1 --pr 0
+check_append_refusal "pr-leading-zero" "pr must be an integer >= 1" --kind job.queued --actor bot --host h1 --pr 02
 check_append_refusal "pr-nonint" "pr must be an integer >= 1" --kind job.queued --actor bot --host h1 --pr abc
 check_append_refusal "head-too-short" "head is too short" --kind job.queued --actor bot --host h1 --head 012345
 check_append_refusal "head-too-long" "head exceeds max length" --kind job.queued --actor bot --host h1 --head "$hex_41"
@@ -486,8 +527,11 @@ check_append_refusal "head-trailing-lf" "bad head format" --kind job.queued --ac
 check_append_refusal "outcome-bad" "bad outcome" --kind job.finished --actor bot --host h1 --outcome maybe
 check_append_refusal "reason-bad" "bad reason" --kind job.stopped --actor bot --host h1 --reason made-up
 check_append_refusal "duration-neg" "duration_s must be an integer >= 0" --kind job.finished --actor bot --host h1 --duration-s -1
+check_append_refusal "duration-leading-zero" "duration_s must be an integer >= 0" --kind job.finished --actor bot --host h1 --duration-s 00
 check_append_refusal "input-tokens-neg" "input_tokens must be an integer >= 0" --kind job.finished --actor bot --host h1 --input-tokens -1
+check_append_refusal "input-tokens-leading-zero" "input_tokens must be an integer >= 0" --kind job.finished --actor bot --host h1 --input-tokens 05
 check_append_refusal "output-tokens-float" "output_tokens must be an integer >= 0" --kind job.finished --actor bot --host h1 --output-tokens 1.5
+check_append_refusal "output-tokens-leading-zero" "output_tokens must be an integer >= 0" --kind job.finished --actor bot --host h1 --output-tokens 00
 check_append_refusal "cost-neg" "cost must be a non-negative number" --kind job.finished --actor bot --host h1 --cost -0.5 --currency USD
 check_append_refusal "cost-trailing-lf" "cost must be a non-negative number" --kind job.finished --actor bot --host h1 --cost $'1.0\nbad' --currency USD
 check_append_refusal "cost-no-currency" "usage.cost requires usage.currency" --kind job.finished --actor bot --host h1 --cost 1.50
@@ -564,6 +608,32 @@ check_secret_refusal "akia" "$sec_akia"
 check_secret_refusal "xox" "$sec_xox"
 check_secret_refusal "pem" "$sec_pem"
 check_secret_refusal "bearer" "$sec_bearer"
+
+# JSON-escaped secret-shaped object keys must not bypass scanning or echo decoded keys.
+esc_key_ghu="$(printf '%s\\u005f%s' 'ghu' 'fixturesecret011')"
+esc_key_ghr="$(printf '%s\\u005f%s' 'ghr' 'fixturesecret012')"
+esc_key_bearer="$(printf '%s\\u0020%s' 'Bearer' 'fixturesecret010')"
+
+esc_top_file="$work_tmp/sec-esc-top-key.ndjson"
+printf '{"v":1,"id":"sec-k1","ts":"2026-03-01T12:00:00Z","kind":"job.queued","actor":"bot","host":"h1","%s":1}\n' "$esc_key_ghu" > "$esc_top_file"
+run_cmd /bin/bash "$record_script" validate "$esc_top_file"
+expect_status "validate refuses JSON-escaped secret top-level key" 1
+expect_err "validate names secret for escaped top-level key" "secret-shaped value"
+expect_no_err "validate never echoes decoded top-level key" "$sec_ghu"
+
+esc_usage_file="$work_tmp/sec-esc-usage-key.ndjson"
+printf '{"v":1,"id":"sec-k2","ts":"2026-03-01T12:00:00Z","kind":"job.finished","actor":"bot","host":"h1","usage":{"%s":1}}\n' "$esc_key_ghr" > "$esc_usage_file"
+run_cmd /bin/bash "$record_script" validate "$esc_usage_file"
+expect_status "validate refuses JSON-escaped secret usage key" 1
+expect_err "validate names secret for escaped usage key" "secret-shaped value"
+expect_no_err "validate never echoes decoded usage key" "$sec_ghr"
+
+esc_bearer_file="$work_tmp/sec-esc-bearer-key.ndjson"
+printf '{"v":1,"id":"sec-k3","ts":"2026-03-01T12:00:00Z","kind":"job.queued","actor":"bot","host":"h1","%s":1}\n' "$esc_key_bearer" > "$esc_bearer_file"
+run_cmd /bin/bash "$record_script" validate "$esc_bearer_file"
+expect_status "validate refuses JSON-escaped Bearer key" 1
+expect_err "validate names secret for escaped Bearer key" "secret-shaped value"
+expect_no_err "validate never echoes decoded Bearer key" "$sec_bearer"
 
 # Untrusted argument error paths must never echo secret-shaped strings.
 check_usage_no_echo() {

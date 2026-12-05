@@ -176,7 +176,7 @@ def validate_usage($u; $uprop):
   else
     ([ $u | keys_unsorted[] as $k | select(($uprop.properties | has($k)) | not) | $k ]) as $bad_keys
     | if ($bad_keys | length) > 0 then
-        "unknown field in usage: \($bad_keys[0])"
+        "unknown field in usage: \(if secret_reason($bad_keys[0]) != null then "[redacted]" else $bad_keys[0] end)"
       elif ($u | has("cost")) and (($u | has("currency")) | not) then
         "usage.cost requires usage.currency"
       elif ($u | has("currency")) and (($u | has("cost")) | not) then
@@ -192,7 +192,7 @@ def validate_record($schema):
   if (type != "object") then
     "record must be a JSON object"
   else
-    ([ .. | strings | secret_reason(.) | select(. != null) ])[0] as $sec
+    ([ ((.. | strings), (.. | objects | keys_unsorted[])) | secret_reason(.) | select(. != null) ])[0] as $sec
     | if $sec != null then
         $sec
       else
@@ -204,7 +204,7 @@ def validate_record($schema):
           else
             ([ keys_unsorted[] as $k | select(($schema.properties | has($k)) | not) | $k ]) as $unk
             | if ($unk | length) > 0 then
-                "unknown field: \($unk[0])"
+                "unknown field: \(if secret_reason($unk[0]) != null then "[redacted]" else $unk[0] end)"
               else
                 ([ keys_unsorted[] as $k
                    | if $k == "usage" then
@@ -228,6 +228,20 @@ check_flag_secret() {
   if [ -n "$reason" ]; then
     printf '%s: refused: %s in %s\n' "$script" "$reason" "$flag_name" >&2
     exit 1
+  fi
+}
+
+require_uint_flag() {
+  local name="$1"
+  local val="$2"
+  local min_desc="$3"
+  if [ -n "$val" ]; then
+    case "$val" in
+      ''|*[!0-9]*|0[0-9]*)
+        printf '%s: refused: %s must be an integer >= %s\n' "$script" "$name" "$min_desc" >&2
+        exit 1
+        ;;
+    esac
   fi
 }
 
@@ -321,21 +335,11 @@ cmd_append() {
   fi
 
   # Validate integer / number flag strings cleanly before building JSON.
-  if [ -n "$issue" ]; then
-    case "$issue" in ''|*[!0-9]*) printf '%s: refused: issue must be an integer >= 1\n' "$script" >&2; exit 1 ;; esac
-  fi
-  if [ -n "$pr" ]; then
-    case "$pr" in ''|*[!0-9]*) printf '%s: refused: pr must be an integer >= 1\n' "$script" >&2; exit 1 ;; esac
-  fi
-  if [ -n "$duration_s" ]; then
-    case "$duration_s" in ''|*[!0-9]*) printf '%s: refused: duration_s must be an integer >= 0\n' "$script" >&2; exit 1 ;; esac
-  fi
-  if [ -n "$input_tokens" ]; then
-    case "$input_tokens" in ''|*[!0-9]*) printf '%s: refused: input_tokens must be an integer >= 0\n' "$script" >&2; exit 1 ;; esac
-  fi
-  if [ -n "$output_tokens" ]; then
-    case "$output_tokens" in ''|*[!0-9]*) printf '%s: refused: output_tokens must be an integer >= 0\n' "$script" >&2; exit 1 ;; esac
-  fi
+  require_uint_flag "issue" "$issue" "1"
+  require_uint_flag "pr" "$pr" "1"
+  require_uint_flag "duration_s" "$duration_s" "0"
+  require_uint_flag "input_tokens" "$input_tokens" "0"
+  require_uint_flag "output_tokens" "$output_tokens" "0"
   if [ -n "$cost" ]; then
     if ! jq -ne --arg c "$cost" '$c | test("\\A(0|[1-9][0-9]*)(\\.[0-9]+)?\\z")' >/dev/null 2>&1; then
       printf '%s: refused: cost must be a non-negative number\n' "$script" >&2
@@ -456,8 +460,24 @@ deliver_record() {
       fi
     fi
   else
-    if [ -n "$sink_target" ] && command -v "$sink_target" >/dev/null 2>&1; then
-      if printf '%s\n' "$record_line" | "$sink_target" >/dev/null 2>&1; then
+    local resolved_exec=""
+    if [ -n "$sink_target" ]; then
+      case "$sink_target" in
+        */*)
+          if [ -f "$sink_target" ] && [ -x "$sink_target" ]; then
+            resolved_exec="$sink_target"
+          fi
+          ;;
+        *)
+          resolved_exec="$(type -P -- "$sink_target" 2>/dev/null || true)"
+          if [ -n "$resolved_exec" ] && { [ ! -f "$resolved_exec" ] || [ ! -x "$resolved_exec" ]; }; then
+            resolved_exec=""
+          fi
+          ;;
+      esac
+    fi
+    if [ -n "$resolved_exec" ]; then
+      if printf '%s\n' "$record_line" | "$resolved_exec" >/dev/null 2>&1; then
         sink_ok=1
       fi
     fi

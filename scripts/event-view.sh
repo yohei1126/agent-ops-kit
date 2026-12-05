@@ -249,20 +249,32 @@ def reduce_job($evts; $now_ep; $stale_s):
         | .finished_at = null
       elif $e.kind == "handoff.done" then
         .waiting_on = null
-        | .outcome = ($e.outcome // .outcome)
-        | .reason = ($e.reason // .reason)
-        | .state = (
-            if ($e.outcome // "") == "failed" then "failed"
-            elif ($e.outcome // "") == "stopped" then "needs_you"
-            else "working"
-            end
-          )
+        | if ($e.outcome // "") == "failed" then
+            .state = "failed"
+            | .outcome = $e.outcome
+            | .reason = ($e.reason // .reason)
+          elif ($e.outcome // "") == "stopped" then
+            .state = "needs_you"
+            | .outcome = $e.outcome
+            | .reason = ($e.reason // .reason)
+          elif ($e.outcome // "") == "stale" then
+            .state = "stale"
+            | .outcome = $e.outcome
+            | .reason = ($e.reason // .reason)
+          else
+            .state = "working"
+            | .outcome = ($e.outcome // null)
+            | .reason = null
+            | .last_heartbeat_at = $e.ts
+            | .finished_at = null
+          end
       elif $e.kind == "gate.result" then
         .outcome = ($e.outcome // .outcome)
         | .reason = ($e.reason // .reason)
         | .state = (
             if ($e.outcome // "") == "failed" then "failed"
             elif ($e.outcome // "") == "stopped" then "needs_you"
+            elif ($e.outcome // "") == "stale" then "stale"
             else .state
             end
           )
@@ -315,6 +327,7 @@ def fmt_open_row:
   + "  agent=\(.agent // "-")"
   + "  lane=\(.lane // "-")"
   + "  repo=\(.repo // "-")"
+  + (if .issue != null then "  issue=#\(.issue)" else "" end)
   + (if .pr != null then "  pr=#\(.pr)" else "" end)
   + (if .waiting_on != null then "  waiting_on=\(.waiting_on)" else "" end)
   + (if .reason != null then "  reason=\(.reason)" else "" end)
@@ -327,6 +340,7 @@ def fmt_finished_row:
   + "  agent=\(.agent // "-")"
   + "  lane=\(.lane // "-")"
   + "  repo=\(.repo // "-")"
+  + (if .issue != null then "  issue=#\(.issue)" else "" end)
   + (if .pr != null then "  pr=#\(.pr)" else "" end)
   + "  duration=\(fmt_dur(.duration_s))"
   + "  finished=\(.finished_at // .updated_at // "-")"
