@@ -12,8 +12,8 @@ cost and subscription checklist in [`monthly-audit.md`](monthly-audit.md).
 Security work divides into technical posture analysis, live edge hardening, and
 prose reporting:
 
-- Antigravity CLI (`agy`, under `~/agy-work`, defaulting to Gemini 3.8 Flash,
-  `gemini-3.8-flash-medium`) handles secondary prose tasks only. It drafts
+- Antigravity CLI (`agy`, under `~/agy-work`, defaulting to Gemini 4 Carbon,
+  `gemini-4-carbon-medium`) handles secondary prose tasks only. It drafts
   weekly security news from public sources and refines summary prose after an
   audit analysis already exists.
 - Core technical security auditing stays off `agy`. Settings analysis, secrets

@@ -115,12 +115,12 @@ config_file="$work_tmp/agents.json"
   printf '  "lanes": {\n'
   sep=""
   for spec in \
-    "docs-default|gemini-3.8-flash-medium|docs" \
+    "docs-default|gemini-4-carbon-medium|docs" \
     "docs-model-arg|test-model-docs-arg|docs" \
     "docs-model-env|test-model-docs-env|docs" \
-    "docs-retry|gemini-3.8-flash-medium|docs" \
-    "docs-stall|gemini-3.8-flash-medium|docs" \
-    "docs-refuse-symlink|gemini-3.8-flash-medium|docs" \
+    "docs-retry|gemini-4-carbon-medium|docs" \
+    "docs-stall|gemini-4-carbon-medium|docs" \
+    "docs-refuse-symlink|gemini-4-carbon-medium|docs" \
     "review-default|gemini-4-carbon-medium|review" \
     "review-model-arg|test-model-review-arg|review" \
     "review-dry-run|gemini-4-carbon-medium|review" \
@@ -505,7 +505,7 @@ if [ "$example_status" -eq 0 ]; then
 else
   bad "example docs lane launches the agy adapter for the maintainer" "exit $example_status: $example_err"
 fi
-if printf '%s\n' "$example_argv" | grep -qx -- 'gemini-3.8-flash-medium'; then
+if printf '%s\n' "$example_argv" | grep -qx -- 'gemini-4-carbon-medium'; then
   ok "example docs lane passes its configured model to agy"
 else
   bad "example docs lane passes its configured model to agy" "argv: $example_argv"
@@ -548,13 +548,13 @@ esac
 ex_home="$work_tmp/home-example-review"
 run_example review review --dry-run run-example "$ex_home/agy-work/repo" "$ex_home/agy-inbox/brief.txt"
 if [ "$example_status" -eq 2 ]; then
-  ok "example review lane with a null agy id exits 2"
+  ok "example review lane without a PR exits 2"
 else
-  bad "example review lane with a null agy id exits 2" "exit $example_status: $example_out"
+  bad "example review lane without a PR exits 2" "exit $example_status: $example_out"
 fi
 case "$example_err" in
-  *"null model id (unverified)"*) ok "example review lane refusal says the id is unverified" ;;
-  *) bad "example review lane refusal says the id is unverified" "stderr: $example_err" ;;
+  *"preflight review-ready"*) ok "example review lane refusal asks for the pinned PR and head" ;;
+  *) bad "example review lane refusal asks for the pinned PR and head" "stderr: $example_err" ;;
 esac
 if [ -s "$work_tmp/example-review.argv" ]; then
   bad "example review lane does not start agy" "agy was started"

@@ -47,8 +47,8 @@ Operators who:
 - [`docs/workstation-handoffs.md`](docs/workstation-handoffs.md) covers how to
   prepare a registered workstation, enforce fixed checkout roots (`~/agy-work`
   for `agy` and `~/agent-work` for local `agent`) and cloud-versus-local coding
-  routing, wire Grok Bot to Antigravity CLI (`agy`, defaulting to Gemini 3.8
-  Flash with Grok docs drafting exception-only) and the local Cursor Agent CLI
+  routing, wire Grok Bot to Antigravity CLI (`agy`, defaulting to Gemini 4
+  Carbon with Grok docs drafting exception-only) and the local Cursor Agent CLI
   (`agent` or `cursor-agent`), structure self-contained briefs, and enforce
   one-writer parallel-execution controls (including
   [plan-limited `agy` discipline](docs/workstation-handoffs.md#plan-limited-agy)
@@ -95,8 +95,8 @@ Operators who:
 - [`templates/agent-task-issue.md`](templates/agent-task-issue.md) and
   [`scripts/agent-task-issue.sh`](scripts/agent-task-issue.sh) prepare a
   coding-agent task as a GitHub Issue, the single spec before any agent
-  works on it. For `agy`, the maintainer runs the issue by hand; bots
-  never launch `agy`.
+  works on it. For `agy`, the issue is the hand-off; a bot launches `agy` only
+  through `scripts/agent-launch.sh` for a seat configured `who_can_launch: bot`.
 - [`templates/agent-ops-hub/`](templates/agent-ops-hub/README.md) holds
   scrubbed public templates for a private job hub: a Worker webhook relay, a
   Mac launcher pattern, and label, secrets, and GitHub App stubs. It carries
