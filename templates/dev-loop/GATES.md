@@ -102,7 +102,7 @@ scripts/dev-loop-gate.sh --check <id> [--strict] [--repo <root>] [--config <path
   implemented ids are `agent-git`, `line-cap`, `npm-ci`, `node-pin`,
   `docs-sweep`, `docs-usage-dup`, `prose-dashes`, `md-links`, `model-ids`,
   `model-check-required`, `model-check-fresh`, `pr-state`, `review-ready`,
-  `review-citations`, `deploy-hash`, and `loop-intake`. Why the review gates
+  `review-citations`, `deploy-hash`, `loop-intake`, and `checkable-pr`. Why the review gates
   exist is in [`REVIEW-GATES.md`](REVIEW-GATES.md); flags and exit codes are in
   `--help`. Other ids, including `all`, exit 2 as unimplemented.
 - `--strict` turns advisory FAIL rows into a non-zero exit. Without it the
@@ -414,6 +414,28 @@ maintainer's separate approval.
 headings (fail closed: exits 1 with or without `--strict`). See
 [`../../docs/loop-intake-issue.md`](../../docs/loop-intake-issue.md) and
 [`../../scripts/lib/loop-intake.sh`](../../scripts/lib/loop-intake.sh).
+
+### checkable-pr
+
+`--check checkable-pr` answers in one call whether a pull request is checkable:
+open, a draft, still at the expected head, with finished green CI, and a model
+check comment posted on the pull request for that head on the current UTC day.
+It runs `pr-state` and `model-check-fresh` for the same pull request and head.
+Like them, it reads the pull request through the GitHub CLI and is not a CI
+step. Flags, the reason list, and exit codes are in `--check checkable-pr --help`.
+
+- Fail closed: any not-checkable result exits 1 with or without `--strict`. The
+  final row `checkable-pr` is `PASS checkable`, or `FAIL <reason>` with exactly
+  one reason, so a caller can branch on it without re-deriving the join.
+- `--expect-head` (or `DEV_LOOP_EXPECT_HEAD`) is required. A checkable claim is
+  bound to one head, so an unbound call exits 2.
+- `--run` exits 2 for this check. A local model-check record never counts, only
+  a comment posted on the pull request does.
+- `--check loop-intake --issue-file` stays the Issue intake check
+  ([`loop-intake`](#loop-intake)), and the unattended loop that chains the two
+  is tracked in kit #162. This check does not start a loop or send anything.
+
+Tests: [`../../scripts/tests/test_checkable_pr.sh`](../../scripts/tests/test_checkable_pr.sh).
 
 ### gate.config.json
 
