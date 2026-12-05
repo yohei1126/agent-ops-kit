@@ -17,6 +17,9 @@ check="$repo_root/scripts/worktree-cleanup-report.sh"
 pass=0
 fail=0
 work_tmp="$(mktemp -d "${TMPDIR%/}/test_worktree_cleanup_report.XXXXXX")"
+# macOS keeps /tmp behind a symlink and git reports physical paths, so expect
+# physical paths everywhere.
+work_tmp="$(cd "$work_tmp" && pwd -P)"
 fake_bin="$work_tmp/bin"
 pr_dir="$work_tmp/pr"
 root="$work_tmp/root"
