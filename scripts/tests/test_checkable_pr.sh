@@ -99,10 +99,10 @@ cp_run() {
 }
 
 expect_status() {
-  if [ "$status" -eq "$2" ]; then
+  if [ "$2" -eq "$3" ]; then
     ok "$1"
   else
-    bad "$1" "expected exit $2, got $status; out: $out; err: $err"
+    bad "$1" "expected exit $3, got $2; out: $out; err: $err"
   fi
 }
 
