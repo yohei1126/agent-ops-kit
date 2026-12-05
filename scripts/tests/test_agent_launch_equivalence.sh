@@ -115,12 +115,12 @@ config_file="$work_tmp/agents.json"
   printf '  "lanes": {\n'
   sep=""
   for spec in \
-    "docs-default|gemini-3.8-flash-medium|docs" \
+    "docs-default|gemini-4-carbon-medium|docs" \
     "docs-model-arg|test-model-docs-arg|docs" \
     "docs-model-env|test-model-docs-env|docs" \
-    "docs-retry|gemini-3.8-flash-medium|docs" \
-    "docs-stall|gemini-3.8-flash-medium|docs" \
-    "docs-refuse-symlink|gemini-3.8-flash-medium|docs" \
+    "docs-retry|gemini-4-carbon-medium|docs" \
+    "docs-stall|gemini-4-carbon-medium|docs" \
+    "docs-refuse-symlink|gemini-4-carbon-medium|docs" \
     "review-default|gemini-4-carbon-medium|review" \
     "review-model-arg|test-model-review-arg|review" \
     "review-dry-run|gemini-4-carbon-medium|review" \
@@ -505,7 +505,7 @@ if [ "$example_status" -eq 0 ]; then
 else
   bad "example docs lane launches the agy adapter for the maintainer" "exit $example_status: $example_err"
 fi
-if printf '%s\n' "$example_argv" | grep -qx -- 'gemini-3.8-flash-medium'; then
+if printf '%s\n' "$example_argv" | grep -qx -- 'gemini-4-carbon-medium'; then
   ok "example docs lane passes its configured model to agy"
 else
   bad "example docs lane passes its configured model to agy" "argv: $example_argv"

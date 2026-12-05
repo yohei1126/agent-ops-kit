@@ -74,8 +74,9 @@ design review or cross-domain triage.
 ## 5. Code and documents use different workers
 
 - Code changes (features, fixes, refactors, follow-up fixes, CI pins, and PR
-  hygiene): prefer a fresh Cursor cloud coding agent (or subagent) on a remote
-  branch for each pull request or separate coding task. Give it a self-contained
+  hygiene): use a fresh coding agent (or subagent) on a remote branch for each
+  pull request or separate coding task, in the lane the
+  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order) gives. Give it a self-contained
   brief with the goal, constraints, full URLs or paths, and how to tell the work
   is done. Do not keep reusing one long agent that carries a huge history. Use
   the local Cursor Agent CLI (`agent -p`) only when the work must run on the

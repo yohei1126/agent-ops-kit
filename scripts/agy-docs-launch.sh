@@ -6,7 +6,7 @@
 #
 # Usage:
 #   scripts/agy-docs-launch.sh <repo> <brief-path> [log-stem] [model]
-# Model default: gemini-3.8-flash-medium (override via 4th arg, else AGY_DOCS_MODEL, else AGY_MODEL).
+# Model default: gemini-4-carbon-medium (override via 4th arg, else AGY_DOCS_MODEL, else AGY_MODEL).
 #
 # This wrapper keeps the former CLI, usage text, model default, and exit codes
 # for one release cycle. It resolves the model and delegates to the adapter;
@@ -35,7 +35,7 @@ Arguments:
   <repo>        Repository directory basename under $HOME/agy-work/<repo>
   <brief-path>  Readable brief file under $HOME/agy-inbox/
   [log-stem]    Optional log/PID filename stem (defaults to brief basename)
-  [model]       Optional agy --model id (default gemini-3.8-flash-medium;
+  [model]       Optional agy --model id (default gemini-4-carbon-medium;
                 else AGY_DOCS_MODEL, else AGY_MODEL)
 EOF
 }
@@ -50,7 +50,7 @@ brief_input="$2"
 stem_input="${3:-}"
 model_input="${4:-}"
 
-# Model: 4th argv > AGY_DOCS_MODEL > AGY_MODEL > gemini-3.8-flash-medium
+# Model: 4th argv > AGY_DOCS_MODEL > AGY_MODEL > gemini-4-carbon-medium
 if [[ -n "$model_input" ]]; then
   model="$model_input"
 elif [[ -n "${AGY_DOCS_MODEL:-}" ]]; then
@@ -58,7 +58,7 @@ elif [[ -n "${AGY_DOCS_MODEL:-}" ]]; then
 elif [[ -n "${AGY_MODEL:-}" ]]; then
   model="$AGY_MODEL"
 else
-  model="gemini-3.8-flash-medium"
+  model="gemini-4-carbon-medium"
 fi
 
 exec "$adapter" --mode docs --model "$model" -- "$repo" "$brief_input" "$stem_input"

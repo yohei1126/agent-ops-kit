@@ -15,13 +15,16 @@ Related: [`docs/tooling-and-cost.md`](tooling-and-cost.md),
 
 | Pool | Models | Route here |
 | --- | --- | --- |
-| Gemini | Gemini 4 Neon, Carbon, and Hydrogen, plus models still in `agy` until 2026-11-30 (Gemini 4 Argon and Gemini 3.8 Flash) | Docs, multimodal work, and high-judgment tasks. The review launcher defaults to Gemini 4 Carbon (`gemini-4-carbon-medium`) |
+| Gemini | Gemini 4 Neon, Carbon, and Hydrogen, plus models still in `agy` until 2026-11-30 (Gemini 4 Argon and Gemini 3.8 Flash) | Docs, multimodal work, and high-judgment tasks. The review and docs launchers default to Gemini 4 Carbon (`gemini-4-carbon-medium`) |
 | Third-party | Claude Opus and Claude Sonnet, plus the GPT-OSS pool (GPT-OSS leaves `agy` on 2026-11-30) | Code changes, refactors, test fixes, review of diffs |
 
 Gemini 4 Argon is not an independent pool. In `agy` it shares the general
 Gemini quota, and Antigravity removes it on 2026-11-30 (see
 [Choose a model](https://antigravity.google/docs/models/)). Unattended model
-checks stay on `gemini-4-argon` through the Gemini API Batch runner. That
+checks stay on `gemini-4-argon` through the Gemini API Batch runner, which a
+scheduled routine on the box runs (the repository workflow for it only tests
+the script with a fake `curl`; see
+[`scripts/README.md`](../scripts/README.md)). That
 setting is separate from the `agy` review launcher and is unchanged.
 
 Rules:
@@ -39,18 +42,40 @@ Rules:
 Use the first lane that has capacity, then fall through.
 
 1. **`agy` Claude pool.** Start here for coding while the pool has headroom.
-2. **Workstation OpenCode with the Fireworks plan.** Burn the remaining
-   included Fireworks capacity, then stop. Do not buy more capacity to keep
-   this lane running.
+2. **OpenCode on its included plan capacity.** Use the plan until its quota is
+   spent; the plan is a subscription, so no extra capacity is bought for it.
 3. **Workstation Command Code (Pro plan).** Use
    scripts/commandcode-wrapper.sh (login on the workstation, no API key) with
    the pinned lane models for ordinary coding while the workstation is
    online; when it is offline this lane is unavailable and the order falls
    through.
+4. **Fireworks, the last resort.** See
+   [Fireworks as the last resort](#fireworks-as-the-last-resort).
 
-Fall through only when the earlier lane is exhausted or unavailable. Record the
-lane used in the job `SUMMARY` so the weekly digest can report allocation (see
+Fall through only when the earlier lane is exhausted or unavailable. Cursor
+cloud coding agents are not a step in this order: they share quota with chat,
+so use them for small tasks the operator names. Record the lane used in the job `SUMMARY`
+so the weekly digest can report allocation (see
 [weekly progress cost section](tooling-and-cost.md#weekly-progress-cost-section)).
+
+## Fireworks as the last resort
+
+When OpenCode, Command Code, the Google AI Pro perks (Gemini Batch and the
+like) and the `agy` quotas are all exhausted, continue any work on Fireworks,
+coding included, instead of stopping.
+
+- The maintainer buys a small prepaid balance personally. Auto Reload stays off,
+  so the balance is the spend cap. A bot never buys credit and never turns
+  Auto Reload on.
+- Prefer a Flex router when the model has one. Use
+  [`scripts/fireworks-flex.sh`](../scripts/fireworks-flex.sh) for one-shot
+  model checks and summaries. It sends `reasoning_effort` as `none`, because a
+  thinking model otherwise spends the whole output cap on reasoning and
+  returns empty content. An empty answer or `finish_reason=length` exits
+  non-zero and writes nothing.
+- Send only text that may leave for a third-party provider. The launcher
+  refuses input and answers that match the secret patterns in `policy/rules`.
+- Record the lane and the model in the job `SUMMARY`, as for every other lane.
 
 ## Related lanes
 

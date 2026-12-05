@@ -1,0 +1,166 @@
+#!/usr/bin/env bash
+# Tests for scripts/fireworks-flex.sh. Fake curl on PATH, no network, no real
+# key. Bash 3.2 compatible.
+# The checks pipe a condition into check() through $?, on purpose.
+# shellcheck disable=SC2319,SC2181,SC2015
+set -u
+
+repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
+ff="$repo_root/scripts/fireworks-flex.sh"
+
+pass=0
+fail=0
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+fake_bin="$work/bin"
+mkdir -p "$fake_bin"
+KEY="test-key-not-real-0123456789"
+
+ok() { pass=$((pass + 1)); printf 'PASS %s\n' "$1"; }
+bad() { fail=$((fail + 1)); printf 'FAIL %s: %s\n' "$1" "$2"; }
+check() { # NAME CONDITION-RC MSG
+  if [ "$2" = 0 ]; then ok "$1"; else bad "$1" "${3:-condition failed}"; fi
+}
+
+# Fake curl: records argv and the request body, replays MOCK_BODY with MOCK_CODE.
+cat > "$fake_bin/curl" <<'FAKE'
+#!/usr/bin/env bash
+set -u
+out="" data="" cfg=0
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -o) out="$2"; shift 2 ;;
+    --data-binary) data="${2#@}"; shift 2 ;;
+    --config) cfg=1; shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s\n' "$*" >> "$MOCK_DIR/argv.log"
+[ "$cfg" = 1 ] && cat > "$MOCK_DIR/config.stdin"
+[ -n "$data" ] && cp "$data" "$MOCK_DIR/request.json"
+echo x >> "$MOCK_DIR/calls"
+if [ "${MOCK_CURL_FAIL:-0}" = 1 ]; then echo "curl: (6) could not resolve" >&2; exit 6; fi
+cp "$MOCK_BODY" "$out"
+printf '%s' "${MOCK_CODE:-200}"
+FAKE
+chmod +x "$fake_bin/curl"
+
+export PATH="$fake_bin:$PATH"
+export MOCK_DIR="$work/mock"
+mkdir -p "$MOCK_DIR"
+export FIREWORKS_API_KEY="$KEY"
+unset FIREWORKS_MODEL FIREWORKS_BASE_URL
+
+printf 'Review this change.\n' > "$work/prompt.txt"
+printf 'diff --git a/x b/x\n+hello\n' > "$work/pr.diff"
+out="$work/out/COMMENT.md"
+
+body() { printf '%s' "$1" > "$work/body.json"; export MOCK_BODY="$work/body.json"; }
+ok_body='{"choices":[{"message":{"content":"Findings: 0 blocker.\nVerdict: PASS"},"finish_reason":"stop"}],"usage":{"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":0}}}'
+run() { # runs the launcher; sets rc, so, se
+  rm -f "$MOCK_DIR/calls" "$MOCK_DIR/request.json" "$MOCK_DIR/argv.log" "$MOCK_DIR/config.stdin"
+  so="$("$ff" "$@" 2>"$work/se")"; rc=$?; se="$(cat "$work/se")"
+}
+calls() { [ -f "$MOCK_DIR/calls" ] && wc -l < "$MOCK_DIR/calls" | tr -d ' ' || echo 0; }
+
+printf '== usage ==\n'
+run --help
+[ "$rc" = 0 ]; check "help exits 0" "$?"
+run --out "$out"
+[ "$rc" = 2 ]; check "missing --prompt-file is a usage error" "$?"
+run --prompt-file "$work/prompt.txt"
+[ "$rc" = 2 ]; check "missing --out is a usage error" "$?"
+run --prompt-file "$work/nope" --out "$out"
+[ "$rc" = 2 ]; check "missing prompt file is a usage error" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --bogus
+[ "$rc" = 2 ]; check "unknown option is a usage error" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --max-tokens abc
+[ "$rc" = 2 ]; check "non-numeric --max-tokens is a usage error" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort extreme
+[ "$rc" = 2 ]; check "unknown reasoning effort is a usage error" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --model gpt-x
+[ "$rc" = 2 ]; check "non-Fireworks model id is a usage error" "$?"
+[ "$(calls)" = 0 ]; check "usage errors send nothing" "$?"
+
+printf '== request ==\n'
+body "$ok_body"
+run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$out" --max-tokens 4096
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ]; check "success: exit 0 and one call" "$?"
+jq -e '.reasoning_effort=="none" and .max_tokens==4096 and .temperature==0 and (.model|endswith("-flex"))' "$MOCK_DIR/request.json" >/dev/null; check "request turns thinking off and defaults to a Flex router" "$?"
+jq -e '.messages[0].content|contains("Review this change.") and contains("+hello")' "$MOCK_DIR/request.json" >/dev/null; check "request carries the prompt and the input file" "$?"
+jq -e 'has("thinking")|not' "$MOCK_DIR/request.json" >/dev/null; check "request never sends both thinking and reasoning_effort" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort 2048 --model accounts/fireworks/models/x
+jq -e '.reasoning_effort==2048 and .model=="accounts/fireworks/models/x"' "$MOCK_DIR/request.json" >/dev/null; check "integer effort and --model are passed through" "$?"
+FIREWORKS_MODEL=accounts/fireworks/routers/y-flex run --prompt-file "$work/prompt.txt" --out "$out"
+jq -e '.model=="accounts/fireworks/routers/y-flex"' "$MOCK_DIR/request.json" >/dev/null; check "FIREWORKS_MODEL sets the model" "$?"
+grep -q "$KEY" "$MOCK_DIR/argv.log"; [ "$?" != 0 ]; check "the key is not in curl argv" "$?"
+grep -q "$KEY" "$MOCK_DIR/config.stdin"; check "the key reaches curl through the stdin config" "$?"
+case "$so$se" in *"$KEY"*) bad "output never prints the key" "key leaked" ;; *) ok "output never prints the key" ;; esac
+
+printf '== success output ==\n'
+body "$ok_body"
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && grep -q 'Verdict: PASS' "$out"; check "answer is written to --out" "$?"
+case "$so" in *"finish_reason=stop"*"reasoning_tokens=0"*) ok "success line reports usage" ;; *) bad "success line reports usage" "$so" ;; esac
+
+printf '== failures ==\n'
+body '{"choices":[{"message":{"content":null,"reasoning_content":"thinking..."},"finish_reason":"length"}],"usage":{"completion_tokens":16384,"completion_tokens_details":{"reasoning_tokens":16384}}}'
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 1 ] && [ ! -e "$out" ]; check "reasoning-only length failure: exit 1, no output file" "$?"
+case "$se" in *finish_reason=length*reasoning_tokens=16384*) ok "length failure names the cause and reasoning tokens" ;; *) bad "length failure names the cause" "$se" ;; esac
+
+printf 'stale\n' > "$work/stale.md"
+body '{"choices":[{"message":{"content":""},"finish_reason":"stop"}],"usage":{"completion_tokens":0}}'
+run --prompt-file "$work/prompt.txt" --out "$work/stale.md"
+[ "$rc" = 1 ] && [ ! -e "$work/stale.md" ]; check "empty content: exit 1 and a stale output file is removed" "$?"
+case "$se" in *"empty answer"*) ok "empty content names the cause" ;; *) bad "empty content names the cause" "$se" ;; esac
+
+body '{"choices":[{"message":{"content":"  \n\t"},"finish_reason":"stop"}],"usage":{}}'
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 1 ] && [ ! -e "$out" ]; check "whitespace-only content is empty" "$?"
+
+body '{"choices":[{"message":{"content":"Verdict: PA"},"finish_reason":"length"}],"usage":{"completion_tokens":8192}}'
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 1 ] && [ ! -e "$out" ]; check "truncated non-empty content is still a failure" "$?"
+
+body '{"choices":[{"message":{"content":"ok"},"finish_reason":"stop"}]}'
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && grep -q '^ok$' "$out"; check "a response without usage still succeeds" "$?"
+
+body '{"error":{"message":"bad reasoning_effort"}}'
+MOCK_CODE=400 run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ] && [ ! -e "$out" ]; check "HTTP 400: exit 3, no output file" "$?"
+case "$se" in *"HTTP 400"*"bad reasoning_effort"*) ok "HTTP error shows the provider message" "" ;; *) bad "HTTP error shows the provider message" "$se" ;; esac
+
+body '{"choices":[]}'
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ] && [ ! -e "$out" ]; check "missing message is a provider error" "$?"
+
+body "$ok_body"
+MOCK_CURL_FAIL=1 run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ]; check "curl failure: exit 3" "$?"
+
+unset FIREWORKS_API_KEY
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ] && [ "$(calls)" = 0 ]; check "missing key: exit 3 and no call" "$?"
+export FIREWORKS_API_KEY="$KEY"
+
+printf '== secret scan and dry run ==\n'
+body "$ok_body"
+# Built at run time so this file holds no token-shaped literal.
+tok="ghp_""abcdefghijklmnopqrstuvwxyz0123456789"
+printf 'token %s here\n' "$tok" > "$work/leak.txt"
+run --prompt-file "$work/prompt.txt" --input-file "$work/leak.txt" --out "$out"
+[ "$rc" = 1 ] && [ "$(calls)" = 0 ]; check "a secret pattern in the input is refused before any call" "$?"
+case "$se" in *"secret pattern"*) ok "input refusal names the pattern label" ;; *) bad "input refusal names the pattern label" "$se" ;; esac
+case "$se" in *abcdefghijklmnop*) bad "input refusal never prints the match" "$se" ;; *) ok "input refusal never prints the match" ;; esac
+body "{\"choices\":[{\"message\":{\"content\":\"here $tok leaked\"},\"finish_reason\":\"stop\"}]}"
+run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 1 ] && [ ! -e "$out" ]; check "a secret pattern in the answer is refused" "$?"
+body "$ok_body"
+run --prompt-file "$work/prompt.txt" --out "$out" --dry-run
+[ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ ! -e "$out" ]; check "dry run sends nothing and writes nothing" "$?"
+case "$so" in *"reasoning_effort=none"*) ok "dry run reports the effort" ;; *) bad "dry run reports the effort" "$so" ;; esac
+
+printf '\n%s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" = 0 ]

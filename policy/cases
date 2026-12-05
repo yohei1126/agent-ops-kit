@@ -143,7 +143,7 @@ lu-gemini-argon-medium-docs	lane.use	gemini-4-argon-medium	lane=docs	DENY	defaul
 lu-gemini-argon-medium-review	lane.use	gemini-4-argon-medium	lane=review	DENY	default.deny
 lu-gemini-argon-medium-security-review	lane.use	gemini-4-argon-medium	lane=security-review	ALLOW	lane.use.security-review.gemini-argon-medium
 lu-gemini-carbon-medium-coding	lane.use	gemini-4-carbon-medium	lane=coding	DENY	default.deny
-lu-gemini-carbon-medium-docs	lane.use	gemini-4-carbon-medium	lane=docs	DENY	default.deny
+lu-gemini-carbon-medium-docs	lane.use	gemini-4-carbon-medium	lane=docs	ALLOW	lane.use.docs.gemini-carbon-medium
 lu-gemini-carbon-medium-review	lane.use	gemini-4-carbon-medium	lane=review	DENY	default.deny
 lu-gemini-carbon-medium-security-review	lane.use	gemini-4-carbon-medium	lane=security-review	ALLOW	lane.use.security-review.gemini-carbon-medium
 lu-deepseek-pro-coding	lane.use	deepseek/deepseek-v4-pro	lane=coding	DENY	default.deny
@@ -188,7 +188,7 @@ gb-model-lessons	gemini-batch.model	gemini-3.8-flash	job=lessons	ALLOW	gbatch.al
 gb-model-check-flash	gemini-batch.model	gemini-3.8-flash	job=check	DENY	default.deny
 gb-model-security-argon	gemini-batch.model	gemini-4-argon	job=security	DENY	default.deny
 gb-model-eval-flash	gemini-batch.model	gemini-3.8-flash	job=eval	DENY	default.deny
-gb-budget-eval	gemini-batch.budget	eval	month_check_requests=15,month_requests=40	ALLOW	gbatch.allow.budget
+gb-budget-eval	gemini-batch.budget	eval	month_check_requests=45,month_requests=120	ALLOW	gbatch.allow.budget
 gb-model-null	gemini-batch.model	null	job=check	DENY	default.deny
 gb-model-empty	gemini-batch.model	-	job=check	DENY	default.deny
 gb-model-medium-suffix	gemini-batch.model	gemini-4-argon-medium	job=check	DENY	default.deny
@@ -213,18 +213,20 @@ gb-budget-req-in-at-cap	gemini-batch.budget	check	req_in_tokens=120000	ALLOW	gba
 gb-budget-req-in-over-cap	gemini-batch.budget	check	req_in_tokens=120001	DENY	gbatch.forbid.req-in
 gb-budget-batch-in-at-cap	gemini-batch.budget	check	batch_in_tokens=400000	ALLOW	gbatch.allow.budget
 gb-budget-batch-in-over-cap	gemini-batch.budget	check	batch_in_tokens=400001	DENY	gbatch.forbid.batch-in
-gb-budget-month-batches-at-cap	gemini-batch.budget	check	month_batches=20	ALLOW	gbatch.allow.budget
-gb-budget-month-batches-over-cap	gemini-batch.budget	check	month_batches=21	DENY	gbatch.forbid.month-batches
-gb-budget-month-requests-at-cap	gemini-batch.budget	check	month_requests=40	ALLOW	gbatch.allow.budget
-gb-budget-month-requests-over-cap	gemini-batch.budget	check	month_requests=41	DENY	gbatch.forbid.month-requests
-gb-budget-month-check-requests-at-cap	gemini-batch.budget	check	month_check_requests=15	ALLOW	gbatch.allow.budget
-gb-budget-month-check-requests-over-cap	gemini-batch.budget	check	month_check_requests=16	DENY	gbatch.forbid.month-check-requests
+gb-budget-month-batches-at-cap	gemini-batch.budget	check	month_batches=60	ALLOW	gbatch.allow.budget
+gb-budget-month-batches-over-cap	gemini-batch.budget	check	month_batches=61	DENY	gbatch.forbid.month-batches
+gb-budget-month-requests-at-cap	gemini-batch.budget	check	month_requests=120	ALLOW	gbatch.allow.budget
+gb-budget-month-requests-over-cap	gemini-batch.budget	check	month_requests=121	DENY	gbatch.forbid.month-requests
+gb-budget-month-check-requests-at-cap	gemini-batch.budget	check	month_check_requests=45	ALLOW	gbatch.allow.budget
+gb-budget-month-check-requests-over-cap	gemini-batch.budget	check	month_check_requests=46	DENY	gbatch.forbid.month-check-requests
 gb-budget-month-in-at-cap	gemini-batch.budget	check	month_in_tokens=2000000	ALLOW	gbatch.allow.budget
 gb-budget-month-in-over-cap	gemini-batch.budget	check	month_in_tokens=2000001	DENY	gbatch.forbid.month-in
 gb-budget-month-out-at-cap	gemini-batch.budget	check	month_out_tokens=300000	ALLOW	gbatch.allow.budget
 gb-budget-month-out-over-cap	gemini-batch.budget	check	month_out_tokens=300001	DENY	gbatch.forbid.month-out
 gb-budget-month-cost-at-cap	gemini-batch.budget	check	month_cost_microusd=7800000	ALLOW	gbatch.allow.budget
 gb-budget-month-cost-over-cap	gemini-batch.budget	check	month_cost_microusd=7800001	DENY	gbatch.forbid.month-cost
+gb-budget-counts-at-cap-spend-at-cap	gemini-batch.budget	check	month_batches=60,month_requests=120,month_check_requests=45,month_cost_microusd=7800000	ALLOW	gbatch.allow.budget
+gb-budget-counts-at-cap-spend-over-cap	gemini-batch.budget	check	month_batches=60,month_requests=120,month_check_requests=45,month_cost_microusd=7800001	DENY	gbatch.forbid.month-cost
 gb-budget-none	gemini-batch.budget	check	-	ALLOW	gbatch.allow.budget
 gb-scan-github	gemini-batch.input-scan	input.txt	text=token ghp_<<JOIN>>abcdefghijklmnopqrstuvwx here	DENY	gbatch.forbid.secret.github
 gb-scan-xai	gemini-batch.input-scan	input.txt	text=key xai-<<JOIN>>abcdefghijklmnopqrstuvwx here	DENY	gbatch.forbid.secret.xai

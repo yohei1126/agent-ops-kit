@@ -66,8 +66,11 @@ workstation lanes according to whether the work requires local machine access
 and
 [Match each role and surface to the right workload](cast-and-routing.md#2-match-each-role-and-surface-to-the-right-workload)):
 
-- **Repository coding (features, bug fixes, refactors, and PR hygiene)**: prefer
-  **Cursor cloud coding agents** on a fresh remote branch over local `agent -p`.
+- **Repository coding (features, bug fixes, refactors, and PR hygiene)**: use a
+  fresh remote branch and the lane the
+  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order) gives.
+  When the operator names **Cursor cloud coding agents**, prefer them over
+  local `agent -p`.
 - **Mac pre-release and local smoke verification**: use local **`agent -p`**
   under `~/agent-work/<repo>` for build execution, unit and integration tests
   that require the workstation, CLI smoke passes, and local database or runtime
@@ -90,6 +93,16 @@ On a plan that does not allow automated `agy`, no bot or script launches `agy`
 in any form: headless runs, kit launchers, usage commands, or remote control.
 The maintainer runs the agent by hand from the task Issue. Documents are written
 by an allowed headless lane (see `scripts/agent-launch.sh --help`).
+
+Whether a seat is plan-limited is the `who_can_launch` field of its entry in
+the agent config. The maintainer has allowed bots to launch the official,
+unmodified `agy` CLI in headless print mode, so the example seat is
+`who_can_launch: bot`. The limits that remain: a fresh `--new-project` session
+for every run, one session per working tree, no `--continue`, no overages, no
+use of the Antigravity login outside `agy`, no modified client, and no raw
+model proxy. Remaining quota is readable only from the maintainer's own
+`/usage` view. A consumer whose plan forbids automation sets the field back to
+`maintainer`.
 
 ## 2. Wire Grok Bot to Antigravity CLI and local Cursor Agent CLI
 
@@ -130,14 +143,14 @@ Prefer scoped `permissions.allow` rules in settings over
 `--dangerously-skip-permissions`. Test a new workflow once and add narrow allow
 rules for the exact tools it requires.
 
-### Default agy model (Gemini 3.8 Flash)
+### Default agy model (Gemini 4 Carbon)
 
-Default interactive and headless `agy` documentation launches to **Gemini 3.8
-Flash** (`gemini-3.8-flash-medium`) unless the operator explicitly specifies
-another model.
+Default interactive and headless `agy` documentation launches to **Gemini 4
+Carbon** (`gemini-4-carbon-medium`) unless the operator explicitly specifies
+another model. The review launcher uses the same default.
 
-Larger models exhaust Antigravity Individual quota and trigger HTTP 429
-(`RESOURCE_EXHAUSTED`) much faster on iterative documentation passes. When
+Heavy refactors and adversarial design review belong on the Claude pool
+instead, and an exhausted pool returns HTTP 429 (`RESOURCE_EXHAUSTED`). When
 Grok Bot or an operator needs an alternate model, pass it through
 [`scripts/agy-docs-launch.sh`](../scripts/agy-docs-launch.sh) as the 4th
 argument or via `AGY_DOCS_MODEL` (or `AGY_MODEL`). Do not bypass the wrapper to

@@ -50,7 +50,7 @@ Call one workstation `Shell` per phase after the brief exists under
 1. **Launch (`agy-docs-launch.sh`)**: validates that `<repo>` is a plain
    basename, verifies that `$HOME/agy-work/<repo>` exists and resolves inside
    `$HOME/agy-work`, verifies that `<brief-path>` resolves inside
-   `$HOME/agy-inbox/`, resolves the model (default `gemini-3.8-flash-medium`;
+   `$HOME/agy-inbox/`, resolves the model (default `gemini-4-carbon-medium`;
    overridden by the optional 4th argument, `AGY_DOCS_MODEL`, or `AGY_MODEL`),
    generates per-run settings (see
    [Docs launches generate per-run settings](#docs-launches-generate-per-run-settings)),
@@ -65,8 +65,8 @@ Call one workstation `Shell` per phase after the brief exists under
    scripts/agy-docs-launch.sh <repo> ~/agy-inbox/<brief>.txt [log-stem] [model]
    ```
 
-   The script defaults to Gemini 3.8 Flash (`gemini-3.8-flash-medium`) because
-   larger models exhaust Individual quota (429) more quickly. Override the
+   The script defaults to Gemini 4 Carbon (`gemini-4-carbon-medium`), the same
+   default as the review launcher. Override the
    model via the 4th argument, the `AGY_DOCS_MODEL` environment variable, or
    `AGY_MODEL` (resolved in that order).
 
@@ -262,6 +262,25 @@ public allowlisted repositories only (rules in [`../policy/rules`](../policy/rul
 and shares the monthly budget via `reserve`/`settle`/`release`/`import`; see `--help`.
 A consumer evaluation run reserves with `--job eval` (Argon, shared caps, not counted as `check`).
 
+Gemini Batch runs in production from a scheduled routine on the box, which calls
+`scripts/gemini-batch.sh run`. The workflow `.github/workflows/gemini-batch.yml`
+only tests the script with a fake `gh` and a fake `curl` on Linux and macOS
+bash 3.2; it never calls the provider, and no production run happens in
+Actions. Moving the production run to Actions is a separate decision.
+
+The monthly caps are policy data in [`../policy/rules`](../policy/rules). The
+job, request and check-request counts stop runaway loops and are set well above
+normal use; the token caps and the monthly cost cap are unchanged, and the cost
+cap is the guard that binds. A reservation is an upper bound (the full output
+cap per request), so settle each batch with its actual usage to free the budget.
+
+[`fireworks-flex.sh`](fireworks-flex.sh) is the last-resort Fireworks launcher:
+one chat-completions call with thinking off (`reasoning_effort` `none`), a
+secret-pattern scan of the input and the answer, and a non-zero exit with no
+output file when the answer is empty or `finish_reason` is `length`. It needs
+`FIREWORKS_API_KEY`; see `--help`. The lane order and the funding rule are in
+[`../docs/agy-quota-and-coding-lanes.md`](../docs/agy-quota-and-coding-lanes.md#fireworks-as-the-last-resort).
+
 A consumer can opt one of its own private repositories in to model checks. Kit
 names no private repository: the consumer lists `OWNER/REPO` in the
 `GEMINI_BATCH_PRIVATE_REPOS` environment variable (space or comma separated) or
@@ -278,7 +297,8 @@ opted-in repository.
 Use [`agent-task-issue.sh`](agent-task-issue.sh) when a bot must write a
 coding, review, or docs task as a GitHub Issue before any coding agent
 works on it. The issue is the single task spec. For `agy`, the maintainer
-hands the issue over and runs it by hand; bots never launch `agy`.
+hands the issue over; a bot launches `agy` only through `scripts/agent-launch.sh`
+for a seat configured `who_can_launch: bot`.
 
 ```bash
 scripts/agent-task-issue.sh --agent opencode --repo OWNER/REPO \

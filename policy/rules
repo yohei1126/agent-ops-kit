@@ -489,6 +489,13 @@ action=lane.use
 resource=gemini-3.8-flash-medium
 when=lane=docs
 
+id=lane.use.docs.gemini-carbon-medium
+effect=permit
+principal=*
+action=lane.use
+resource=gemini-4-carbon-medium
+when=lane=docs
+
 id=lane.use.docs.fireworks-flash
 effect=permit
 principal=*
@@ -716,26 +723,31 @@ action=gemini-batch.budget
 resource=*
 when=batch_in_tokens>400000
 
+# Monthly count caps (jobs, requests, check requests) only stop runaway loops;
+# the monthly cost cap below is the binding guard. Settled usage is far below
+# the upper-bound reservation per request, so the counts are three times the
+# earlier values and the token and cost caps are unchanged.
+
 id=gbatch.forbid.month-batches
 effect=forbid
 principal=*
 action=gemini-batch.budget
 resource=*
-when=month_batches>20
+when=month_batches>60
 
 id=gbatch.forbid.month-requests
 effect=forbid
 principal=*
 action=gemini-batch.budget
 resource=*
-when=month_requests>40
+when=month_requests>120
 
 id=gbatch.forbid.month-check-requests
 effect=forbid
 principal=*
 action=gemini-batch.budget
 resource=*
-when=month_check_requests>15
+when=month_check_requests>45
 
 id=gbatch.forbid.month-in
 effect=forbid

@@ -14,7 +14,9 @@ reads both come from that vault.
 
 Prefer subscription-authenticated lanes (`agy` and Cursor) when the task can
 run there. API-key live spend needs explicit operator approval before a
-non-trivial run.
+non-trivial run. The one standing exception is the last-resort Fireworks lane
+on a small prepaid balance with Auto Reload off (see
+[Fireworks as the last resort](agy-quota-and-coding-lanes.md#fireworks-as-the-last-resort)).
 
 ## 2. Keep secret values off plaintext files
 

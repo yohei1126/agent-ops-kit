@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# One chat-completions call to Fireworks, for the last-resort lane (see
+# docs/agy-quota-and-coding-lanes.md). Flex routers are preferred when one
+# exists for the model. Thinking is turned off in the request, because a
+# thinking model can spend the whole output budget on reasoning and return no
+# answer. An empty answer or finish_reason=length is a failure: nothing is
+# written to --out and the exit code is not 0. Bash 3.2 compatible. Never
+# prints the API key. This is the only network call; tests use a fake curl.
+set -euo pipefail
+
+script="fireworks-flex"
+self_dir="$(cd "$(dirname "$0")" && pwd)"
+policy_eval="$self_dir/policy-eval.sh"
+
+case "$-" in
+  *x*) printf '%s: refusing to run with xtrace on\n' "$script" >&2; exit 2 ;;
+esac
+case "${SHELLOPTS:-}" in
+  *xtrace*) printf '%s: refusing to run with xtrace on\n' "$script" >&2; exit 2 ;;
+esac
+
+usage() {
+  cat <<'USAGE'
+Usage: scripts/fireworks-flex.sh --prompt-file FILE --out FILE [options]
+
+Sends the prompt file, then each --input-file, as one user message and writes
+the answer text to --out.
+
+Options (env in brackets):
+  --prompt-file FILE     Instructions (required)
+  --input-file FILE      Extra text appended after the prompt; repeatable
+  --out FILE             Answer file (required); removed first and written only on success
+  --model ID             Model id [FIREWORKS_MODEL, default
+                         accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex]
+  --max-tokens N         Output cap, counts reasoning too [default 8192]
+  --reasoning-effort V   none (default), low, medium, high, or a positive
+                         integer. Anything but none can spend the cap on
+                         reasoning; the launcher still fails closed then.
+  --dry-run              Print the request summary and send nothing
+  -h, --help
+
+Needs FIREWORKS_API_KEY (never printed), curl and jq. FIREWORKS_BASE_URL
+overrides https://api.fireworks.ai/inference/v1 (tests only).
+Send only text that is allowed to leave for a third-party provider. Input and
+answer are refused when they match a secret pattern from policy/rules.
+
+Exit codes: 0 answer written, 1 empty answer, truncated answer or refused
+input, 2 usage error, 3 provider or dependency error.
+USAGE
+}
+
+die() { printf '%s: %s\n' "$script" "$1" >&2; exit "${2:-1}"; }
+
+prompt_file=""
+out_file=""
+model="${FIREWORKS_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex}"
+max_tokens=8192
+effort="none"
+dry=0
+inputs=()
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    -h | --help) usage; exit 0 ;;
+    --dry-run) dry=1; shift ;;
+    --prompt-file | --input-file | --out | --model | --max-tokens | --reasoning-effort)
+      [ "$#" -ge 2 ] || die "$1 needs a value" 2
+      case "$1" in
+        --prompt-file) prompt_file="$2" ;;
+        --input-file) inputs+=("$2") ;;
+        --out) out_file="$2" ;;
+        --model) model="$2" ;;
+        --max-tokens) max_tokens="$2" ;;
+        --reasoning-effort) effort="$2" ;;
+      esac
+      shift 2 ;;
+    *) die "unknown option: $1" 2 ;;
+  esac
+done
+
+[ -n "$prompt_file" ] || die "--prompt-file is required" 2
+[ -n "$out_file" ] || die "--out is required" 2
+[ -f "$prompt_file" ] || die "prompt file not found: $prompt_file" 2
+if [ "${#inputs[@]}" -gt 0 ]; then
+  for f in "${inputs[@]}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
+fi
+case "$max_tokens" in '' | *[!0-9]* | 0) die "--max-tokens must be a positive integer" 2 ;; esac
+case "$effort" in
+  none | low | medium | high) effort_json="\"$effort\"" ;;
+  '' | *[!0-9]* | 0) die "--reasoning-effort must be none, low, medium, high or a positive integer" 2 ;;
+  *) effort_json="$effort" ;;
+esac
+case "$model" in
+  accounts/*) ;;
+  *) die "--model must be a Fireworks id starting with accounts/" 2 ;;
+esac
+command -v jq >/dev/null 2>&1 || die "jq is required" 3
+
+tmpd="$(mktemp -d)"
+trap 'rm -rf "$tmpd"' EXIT
+
+# scan_file FILE LABEL: 0 clean; 1 hit (prints the pattern label, never the match).
+scan_file() {
+  local _id ere label hit=0
+  while IFS="$(printf '\t')" read -r _id ere label; do
+    [ -n "$ere" ] || continue
+    if LC_ALL=C grep -Eq -- "$ere" "$1"; then
+      printf '%s: secret pattern (%s) in %s; refused\n' "$script" "$label" "$2" >&2
+      hit=1
+    fi
+  done < <("$policy_eval" --list-forbids --action gemini-batch.input-scan)
+  return "$hit"
+}
+
+{
+  cat "$prompt_file"
+  if [ "${#inputs[@]}" -gt 0 ]; then
+    for f in "${inputs[@]}"; do printf '\n\n--- %s ---\n' "$(basename "$f")"; cat "$f"; done
+  fi
+} > "$tmpd/user.txt"
+
+scan_file "$tmpd/user.txt" input || exit 1
+
+jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$max_tokens" \
+  --argjson effort "$effort_json" \
+  '{model:$model,messages:[{role:"user",content:$user}],max_tokens:$max,temperature:0,reasoning_effort:$effort}' \
+  > "$tmpd/request.json"
+
+if [ "$dry" = 1 ]; then
+  printf '%s: dry run: model=%s max_tokens=%s reasoning_effort=%s input_chars=%s; nothing sent\n' \
+    "$script" "$model" "$max_tokens" "$effort" "$(wc -c < "$tmpd/user.txt" | tr -d ' ')"
+  exit 0
+fi
+
+[ -n "${FIREWORKS_API_KEY:-}" ] || die "FIREWORKS_API_KEY is not set" 3
+rm -f "$out_file"
+command -v curl >/dev/null 2>&1 || die "curl is required" 3
+base="${FIREWORKS_BASE_URL:-https://api.fireworks.ai/inference/v1}"
+
+# The key goes through a curl config on stdin, never through argv.
+code="$(printf 'header = "Authorization: Bearer %s"\n' "$FIREWORKS_API_KEY" |
+  curl -sS -o "$tmpd/response.json" -w '%{http_code}' --config - \
+    -H 'Content-Type: application/json' --data-binary "@$tmpd/request.json" \
+    "$base/chat/completions" 2>"$tmpd/curl.err")" || {
+  die "request failed: $(tr -d '\n' < "$tmpd/curl.err" | cut -c1-200)" 3
+}
+if [ "$code" != 200 ]; then
+  msg="$(jq -r '.error.message // .error // empty' "$tmpd/response.json" 2>/dev/null | head -c 300 || true)"
+  die "provider returned HTTP $code: ${msg:-no message}" 3
+fi
+
+jq -e '.choices[0].message' "$tmpd/response.json" >/dev/null 2>&1 || die "response has no choices[0].message" 3
+
+finish="$(jq -r '.choices[0].finish_reason // "none"' "$tmpd/response.json")"
+reasoning_tokens="$(jq -r '.usage.completion_tokens_details.reasoning_tokens // 0' "$tmpd/response.json")"
+completion_tokens="$(jq -r '.usage.completion_tokens // 0' "$tmpd/response.json")"
+jq -r '.choices[0].message.content // ""' "$tmpd/response.json" > "$tmpd/answer.txt"
+summary="finish_reason=$finish completion_tokens=$completion_tokens reasoning_tokens=$reasoning_tokens"
+
+# finish_reason=length means the cap cut the answer, even when some text came back.
+if [ "$finish" = length ]; then
+  die "finish_reason=length: the $max_tokens-token cap was reached ($summary); no answer written. Lower the reasoning effort or raise --max-tokens" 1
+fi
+if ! grep -q '[^[:space:]]' "$tmpd/answer.txt"; then
+  die "empty answer ($summary); no answer written" 1
+fi
+scan_file "$tmpd/answer.txt" answer || exit 1
+
+mkdir -p "$(dirname "$out_file")"
+cp "$tmpd/answer.txt" "$out_file.tmp.$$"
+mv "$out_file.tmp.$$" "$out_file"
+printf '%s: ok (%s) wrote %s\n' "$script" "$summary" "$out_file"

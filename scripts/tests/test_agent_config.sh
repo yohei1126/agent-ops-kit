@@ -153,7 +153,7 @@ expect_eq "5: only the unverified ids are null" "$out" \
   "Gemini 4 Hydrogen,GPT-6 Luna,Composer 2.5,Gemini 4 Hydrogen,Gemini 4 Hydrogen,Claude Opus 5.5 High"
 # Ids with a run record, as corrected by the ops lane.
 out="$(jq -r '[.lanes.docs.entries[] | select(.agent == "agy-subscription") | .model] | join(",")' "$example")"
-expect_eq "5: the docs agy id is the one the launcher ran" "$out" "gemini-3.8-flash-medium"
+expect_eq "5: the docs agy id is the one the launcher ran" "$out" "gemini-4-carbon-medium"
 out="$(jq -r '[.lanes["security-review"].entries[] | select(.model_name == "Gemini 4 Carbon") | .model] | join(",")' "$example")"
 expect_eq "5: both security-review Carbon entries use the launcher id" "$out" "gemini-4-carbon-medium,gemini-4-carbon-medium"
 out="$(jq -r '[.lanes[].entries[] | select(.agent == "opencode-fireworks" and .model_name == "Kimi K3.1 Pro") | .model] | unique | join(",")' "$example")"
@@ -187,11 +187,20 @@ expect_eq "6: docs bot picks the bot entry" "$out" "goat"
 out="$(agent_config_select docs maintainer)"
 expect_eq "6: docs maintainer picks the first entry" "$out" "goat"
 out="$(agent_config_select review bot)"
-expect_eq "6: review bot skips maintainer-only" "$out" "goat"
+expect_eq "6: review bot picks the bot-launchable agy seat" "$out" "agy-subscription"
 out="$(agent_config_select security-review bot)"
-expect_eq "7: security-review bot skips unprovisioned and maintainer entries" "$out" "goat"
+expect_eq "7: security-review bot picks the bot-launchable agy seat" "$out" "agy-subscription"
 out="$(agent_config_select security-review maintainer)"
 expect_eq "7: security-review maintainer picks the first entry" "$out" "agy-subscription"
+# A consumer whose plan forbids automated agy sets the seat back to maintainer.
+plan_limited="$work_tmp/plan-limited.json"
+jq '.agents["agy-subscription"].who_can_launch="maintainer"' "$example" >"$plan_limited"
+load "$plan_limited"
+out="$(agent_config_select review bot)"
+expect_eq "6: plan-limited review bot skips maintainer-only" "$out" "goat"
+out="$(agent_config_select security-review bot)"
+expect_eq "7: plan-limited security-review bot skips unprovisioned and maintainer entries" "$out" "goat"
+load "$example"
 
 err_file="$work_tmp/stderr"
 : >"$err_file"
@@ -209,21 +218,25 @@ expect_status "8: requested agent picks its first eligible entry" 0
 expect_eq "8: requested cursor is selected" "$out" "cursor"
 
 : >"$err_file"
+load "$plan_limited"
 out="$(agent_config_select review bot agy-subscription 2>"$err_file")"
 status=$?
 err="$(cat "$err_file")"
 expect_status "9: requested maintainer-only agent refuses a bot" 4
 expect_err "9: refusal lists who_can_launch" "who_can_launch=maintainer"
+load "$example"
 
 # A maintainer-only entry in issue (hand-off) mode launches nothing, so a bot
 # may select it to prepare the task Issue. The same agent in a launching mode
 # stays refused (above).
 : >"$err_file"
+load "$plan_limited"
 out="$(agent_config_select coding bot agy-subscription 2>"$err_file")"
 status=$?
 err="$(cat "$err_file")"
 expect_status "9: a bot may select a maintainer-only hand-off entry" 0
 expect_eq "9: the hand-off entry is the agy seat" "$out" "agy-subscription"
+load "$example"
 handoff_off="$(make_config handoff-off '.agents.a.who_can_launch="maintainer" | .agents.a.provisioned=false | .lanes.lane.entries[0].mode="issue"')"
 load "$handoff_off"
 : >"$err_file"

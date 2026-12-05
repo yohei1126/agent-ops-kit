@@ -107,8 +107,10 @@ safely (see [`tooling-and-cost.md`](tooling-and-cost.md) for cost-lane details):
 2. **Cursor cloud coding agents and local `agent` (plus Cursor IDE)**: own
    repository coding across interactive sessions, fresh cloud branches, and
    local headless runs (`agent -p`) for features, bug fixes, multi-file
-   refactors, and iterative test cycles. Prefer **Cursor cloud coding agents**
-   for standard repository coding; use local `agent -p` only when the job must
+   refactors, and iterative test cycles. Use **Cursor cloud coding agents**
+   when the operator names that lane (the default order is the
+   [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order)); use
+   local `agent -p` only when the job must
    run on the workstation (Mac pre-release smoke, local runtime checks such as
    Neo4j, local hardware, local-only files, or local headless tooling), and keep
    its checkouts strictly under `~/agent-work/<repo>` (`mkdir -p ~/agent-work`;
@@ -117,7 +119,7 @@ safely (see [`tooling-and-cost.md`](tooling-and-cost.md) for cost-lane details):
 3. **Antigravity (`agy` and Remote Control)**: secondary tool that owns document
    drafting, repository documentation updates, and prose reviews on the Google
    or Gemini authentication lane. Do not use `agy` for code verification,
-   builds, or smoke tests. Prefer `agy` (defaulting to Gemini 3.8 Flash)
+   builds, or smoke tests. Prefer `agy` (defaulting to Gemini 4 Carbon)
    whenever that lane has quota. Keep all local `agy` checkouts strictly under
    `~/agy-work/<repo>` (never `~/work/...`; see
    [Fixed checkout roots](workstation-handoffs.md#fixed-checkout-roots)).
@@ -368,8 +370,8 @@ or a dedicated git worktree under its fixed root (`~/agy-work/<repo>` for
 
 ### Split roles only at explicit quality gates
 
-Keep single-worker runs on default economical models, such as Gemini 3.8 Flash
-for documentation and standard cloud coding pools. Do not use continuous
+Keep single-worker runs on default models, such as Gemini 4 Carbon
+for documentation and the lanes of the coding lane order. Do not use continuous
 multi-model handoffs or separate plan, implement, and review roles for routine
 tasks. Always-on model switching increases token consumption and latency.
 

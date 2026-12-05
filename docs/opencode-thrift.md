@@ -23,5 +23,8 @@ Related: [`docs/agy-quota-and-coding-lanes.md`](agy-quota-and-coding-lanes.md#co
 - Do not poll in chat every N minutes. Wait for completion.
 - For long live jobs, use a watchdog or a preflight check that reports stalls,
   instead of manual status checks.
-- When the Fireworks capacity is spent, stop this lane and fall through to the
-  next one. Do not buy more.
+- When the OpenCode plan capacity is spent, stop this lane and fall through to
+  the next one in the
+  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order). The
+  last lane is
+  [Fireworks](agy-quota-and-coding-lanes.md#fireworks-as-the-last-resort).
