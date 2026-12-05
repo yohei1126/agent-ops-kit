@@ -8,8 +8,8 @@ on a fresh chat explanation.
 
 The templates are prose and local checks only. They do not read secrets or run
 a live end-to-end job. The default gate table uses no network. The optional
-`pr-state` and `review-ready` named checks read one pull request through the
-GitHub CLI, and `deploy-hash` waits for a deployed asset to change. For
+`pr-state`, `review-ready`, and `checkable-pr` named checks read one pull request
+through the GitHub CLI, and `deploy-hash` waits for a deployed asset to change. For
 `review-ready` and `review-citations`, see [`REVIEW-GATES.md`](REVIEW-GATES.md)
 for why they exist, and `scripts/dev-loop-gate.sh --check review-ready --help`
 or `--check review-citations --help` for flags, rows, and exit codes.

@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake"
+implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -34,6 +34,8 @@ usage() {
     'usage: dev-loop-gate.sh [--config <path>] [--repo <root>] [--check <id>] [--strict]' \
     '       dev-loop-gate.sh --check pr-state --pr <number> [--gh-repo <owner/repo>]' \
     '                        [--expect-head <sha>]' \
+    '       dev-loop-gate.sh --check checkable-pr --pr <number> --expect-head <sha>' \
+    '                        [--gh-repo <owner/repo>]' \
     '' \
     'Options:' \
     '  --config <path>  Gate config JSON. Default: templates/dev-loop/gate.config.json' \
@@ -63,6 +65,7 @@ usage() {
     '  --check review-ready --help' \
     '  --check review-citations --help' \
     '  --check model-check-fresh --help' \
+    '  --check checkable-pr --help' \
     '                   Flags, rows, accepted forms, and exit codes.' \
     '' \
     'agent-git check (only with --check agent-git):' \
@@ -100,7 +103,7 @@ usage() {
     'Exit codes: 0 pass or advisory, 1 strict failure, a hard preflight' \
     'miss (G1, npm-ci, node-pin, including --check npm-ci and' \
     '--check node-pin), or a FAIL from review-ready, review-citations,' \
-    'model-check-fresh, or loop-intake, 2 usage or config error, 3 required' \
+    'model-check-fresh, loop-intake, or checkable-pr, 2 usage or config error, 3 required' \
     'command missing or gh read failure.'
 }
 
@@ -570,6 +573,8 @@ if [ "$want_help" = 1 ]; then
   . "$script_dir/lib/model-check-required.sh"
   # shellcheck source=scripts/lib/model-check-fresh.sh
   . "$script_dir/lib/model-check-fresh.sh"
+  # shellcheck source=scripts/lib/checkable-pr.sh
+  . "$script_dir/lib/checkable-pr.sh"
   case "$check_id" in
     review-ready)
       usage_review_ready
@@ -582,6 +587,9 @@ if [ "$want_help" = 1 ]; then
       ;;
     model-check-fresh)
       usage_model_check_fresh
+      ;;
+    checkable-pr)
+      usage_checkable_pr
       ;;
     *)
       usage
@@ -616,6 +624,11 @@ if [ "$have_agent_config_flag" = 1 ] || [ "$have_verified_ids_flag" = 1 ]; then
   fi
 fi
 
+if [ "$have_run_flag" = 1 ] && [ "$have_check" = 1 ] && [ "$check_id" = "checkable-pr" ]; then
+  printf 'dev-loop-gate: --run is refused with --check checkable-pr; only a posted pull request comment counts\n' >&2
+  exit 2
+fi
+
 if [ "$have_run_flag" = 1 ]; then
   if [ "$have_check" = 0 ] || [ "$check_id" != "model-check-fresh" ]; then
     printf 'dev-loop-gate: --run needs --check model-check-fresh\n' >&2
@@ -632,7 +645,7 @@ fi
 
 if [ "$pr_flags_used" = 1 ]; then
   case "$check_id" in
-    pr-state | review-ready | model-check-fresh) ;;
+    pr-state | review-ready | model-check-fresh | checkable-pr) ;;
     review-citations)
       if [ "$have_pr_flag" = 1 ] || [ "$have_gh_repo_flag" = 1 ]; then
         printf 'dev-loop-gate: review-citations takes --expect-head, not --pr or --gh-repo\n' >&2
@@ -640,7 +653,7 @@ if [ "$pr_flags_used" = 1 ]; then
       fi
       ;;
     *)
-      printf 'dev-loop-gate: --pr, --gh-repo, and --expect-head need --check pr-state, review-ready, review-citations, or model-check-fresh\n' >&2
+      printf 'dev-loop-gate: --pr, --gh-repo, and --expect-head need --check pr-state, review-ready, review-citations, model-check-fresh, or checkable-pr\n' >&2
       usage >&2
       exit 2
       ;;
@@ -718,6 +731,8 @@ row() { printf '%-4s %-30s %-6s %s\n' "$1" "$2" "$3" "$4"; }
 . "$script_dir/lib/model-check-fresh.sh"
 # shellcheck source=scripts/lib/loop-intake.sh
 . "$script_dir/lib/loop-intake.sh"
+# shellcheck source=scripts/lib/checkable-pr.sh
+. "$script_dir/lib/checkable-pr.sh"
 
 run_table() {
   local status=0 any_fail=0
@@ -1275,6 +1290,10 @@ case "$check_id" in
     ;;
   loop-intake)
     run_loop_intake
+    exit $?
+    ;;
+  checkable-pr)
+    run_checkable_pr
     exit $?
     ;;
   pr-state)
