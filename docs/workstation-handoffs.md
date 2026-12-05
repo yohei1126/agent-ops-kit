@@ -67,10 +67,9 @@ and
 [Match each role and surface to the right workload](cast-and-routing.md#2-match-each-role-and-surface-to-the-right-workload)):
 
 - **Repository coding (features, bug fixes, refactors, and PR hygiene)**: use a
-  fresh remote branch and the lane the
-  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order) gives.
-  When the operator names **Cursor cloud coding agents**, prefer them over
-  local `agent -p`.
+  fresh remote branch and the lane the consumer's
+  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order) gives,
+  rather than local `agent -p` unless the job must run on the workstation.
 - **Mac pre-release and local smoke verification**: use local **`agent -p`**
   under `~/agent-work/<repo>` for build execution, unit and integration tests
   that require the workstation, CLI smoke passes, and local database or runtime
@@ -96,12 +95,12 @@ any form: headless runs, kit launchers, usage commands, or remote control. The
 maintainer runs the agent by hand from the task Issue, and documents are
 written by an allowed headless lane (see `scripts/agent-launch.sh --help`).
 
-The maintainer has allowed bots to launch the official, unmodified `agy` CLI
-in headless print mode, so the example seat is `who_can_launch: bot`. The
-limits that remain: a fresh `--new-project` session for every run, one session
+For a seat configured `who_can_launch: bot`, bots may launch the official,
+unmodified `agy` CLI in headless print mode; the example seat is set that way.
+The limits that remain: a fresh `--new-project` session for every run, one session
 per working tree, no `--continue`, no overages, no use of the Antigravity login
-outside `agy`, no modified client, and no raw model proxy. Remaining quota is readable only from the maintainer's own
-`/usage` view. A consumer whose plan forbids automation sets the field back to
+outside `agy`, no modified client, and no raw model proxy. Remaining quota is
+readable only from the owner's own `/usage` view. A consumer whose plan forbids automation sets the field back to
 `maintainer`.
 
 ## 2. Wire Grok Bot to Antigravity CLI and local Cursor Agent CLI

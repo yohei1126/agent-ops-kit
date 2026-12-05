@@ -33,8 +33,8 @@ pool:
    local headless CLI runs (`agent -p` or `cursor-agent -p`) for features, bug
    fixes, multi-file refactors, and iterative test cycles (see
    [Code and documents](shared-rules.md#5-code-and-documents-use-different-workers)).
-   Cursor cloud coding agents are not the default coding lane. Use them when
-   the operator names that lane for a task; the default order is the
+   Cursor cloud coding agents are one lane among those a consumer configures;
+   the order is the consumer's own, see the
    [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order).
 3. **Antigravity (`agy` CLI and Remote Control)**: owns document drafting,
    repository documentation updates, and lighter repository work under a
@@ -118,11 +118,10 @@ before dispatching a batch of tasks:
 Exhaust included plan and subscription usage pools for Grok Bot, Cursor, and
 related connected products before leaving capacity idle. Do not incur overage
 charges, on-demand top-ups, or pay-as-you-go API-key fees for routine work
-unless the operator explicitly approves that spend in advance. The standing
-exception is the last-resort Fireworks lane: once every subscription and perk
-lane is exhausted, work continues there on a small prepaid balance the
-maintainer buys personally, with Auto Reload off (see
-[Fireworks as the last resort](agy-quota-and-coding-lanes.md#fireworks-as-the-last-resort)).
+unless the operator explicitly approves that spend in advance, or unless the
+consumer's own config names a pay-per-use lane whose spend is bounded at the
+provider (see
+[Fireworks Flex launcher](agy-quota-and-coding-lanes.md#fireworks-flex-launcher)).
 
 Configure an on-demand monthly spend cap whenever a tool or platform supports
 one. A fixed spend cap ensures that automated jobs halt predictably when an
@@ -134,8 +133,7 @@ Align each task with its best cost lane to protect quotas:
 
 - Route ordinary repository coding (features, bug fixes, refactors) by the
   [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order), which
-  ends at Fireworks when every other lane is exhausted. Use Cursor cloud
-  coding agents when the operator names that lane.
+  is the consumer's configured order.
 - Route document drafting, prose reviews, and documentation maintenance to
   Antigravity CLI (`agy`) on its separate Gemini authentication lane whenever
   that lane has quota. Treat md-deck body prose and customer-facing Markdown
@@ -166,8 +164,7 @@ responses:
 
 - Pause non-urgent scheduled routines and long-running sidebar bots.
 - Shift heavy drafting and coding loops to subscription-authenticated Mac
-  `agy`, local workstation compute, or the next lane in the coding lane order.
-  When all of them are exhausted, continue on Fireworks instead of stopping.
+  `agy`, local workstation compute, or the next lane in the consumer's coding lane order.
 - Maintain a hard monthly on-demand spend cap in billing settings so top-ups
   halt predictably instead of running unbounded.
 
@@ -399,7 +396,7 @@ python3 scripts/quota/quota_dump.py --agy-capture --agy-cmd none --timeout 120
 
 Weekly progress digests may include a short cost section that states how spare
 capacity was or will be allocated: spare `agy` pool headroom, remaining
-Fireworks prepaid balance, and the always-on box coding model. Name pools and
+remaining pay-per-use balance, and the always-on box coding model. Name pools and
 lanes, not people or accounts.
 
 Routing and lane order live in

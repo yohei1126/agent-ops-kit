@@ -107,9 +107,9 @@ safely (see [`tooling-and-cost.md`](tooling-and-cost.md) for cost-lane details):
 2. **Cursor cloud coding agents and local `agent` (plus Cursor IDE)**: own
    repository coding across interactive sessions, fresh cloud branches, and
    local headless runs (`agent -p`) for features, bug fixes, multi-file
-   refactors, and iterative test cycles. Use **Cursor cloud coding agents**
-   when the operator names that lane (the default order is the
-   [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order)); use
+   refactors, and iterative test cycles. Pick the lane from the consumer's
+   [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order), which
+   may include **Cursor cloud coding agents**; use
    local `agent -p` only when the job must
    run on the workstation (Mac pre-release smoke, local runtime checks such as
    Neo4j, local hardware, local-only files, or local headless tooling), and keep

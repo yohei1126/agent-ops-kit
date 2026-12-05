@@ -270,21 +270,25 @@ only tests the script with a fake `gh` and a fake `curl` on Linux and macOS
 bash 3.2; it never calls the provider, and no production run happens in
 Actions. Moving the production run to Actions is a separate decision.
 
-The monthly caps are policy data in [`../policy/rules`](../policy/rules). The
-monthly cost cap is the guard that binds. A reservation prices the full output
-cap, so each Argon check reserves at least 163840 microUSD and the cost cap
-stops the month at 47 of them. The job, request, check-request, input-token and
-output-token caps sit at or above the point where the cost cap already stops
-the run, so they only catch a runaway loop; the rule file shows the arithmetic.
-A test reserves single checks until the first refusal and asserts that the
-refusal names the cost cap.
+The monthly caps are the consumer's own values; kit ships none. Copy
+[`../templates/gemini-batch-budget.example`](../templates/gemini-batch-budget.example)
+out of the checkout, set the six caps (`month_batches`, `month_requests`,
+`month_check_requests`, `month_in_tokens`, `month_out_tokens`,
+`month_cost_microusd`), and point `GEMINI_BATCH_BUDGET_FILE` at your copy. A
+missing, unreadable, incomplete, duplicated, unknown or non-numeric entry
+refuses every reservation, so there is no default cap and no unlimited run.
+Reservations are upper bounds: each request is priced at its full output cap, so
+size the count and token caps so that the cost cap is the one you expect to hit
+first. The fixed per-request limits stay in [`../policy/rules`](../policy/rules).
+Keep your copy in your own private config, not in a public repository.
 
-[`fireworks-flex.sh`](fireworks-flex.sh) is the last-resort Fireworks launcher:
-one chat-completions call with thinking off (`reasoning_effort` `none`), a
+[`fireworks-flex.sh`](fireworks-flex.sh) is the Fireworks launcher: one
+chat-completions call with thinking off (`reasoning_effort` `none`), a
 secret-pattern scan of the input and the answer, and a non-zero exit with no
 output file when the answer is empty or `finish_reason` is `length`. It needs
-`FIREWORKS_API_KEY`; see `--help`. The lane order and the funding rule are in
-[`../docs/agy-quota-and-coding-lanes.md`](../docs/agy-quota-and-coding-lanes.md#fireworks-as-the-last-resort).
+`FIREWORKS_API_KEY`; see `--help`. Where it sits in a lane order, and any
+spend ceiling, are the consumer's own config; see
+[`../docs/agy-quota-and-coding-lanes.md`](../docs/agy-quota-and-coding-lanes.md#fireworks-flex-launcher).
 
 A consumer can opt one of its own private repositories in to model checks. Kit
 names no private repository: the consumer lists `OWNER/REPO` in the

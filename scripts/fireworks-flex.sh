@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One chat-completions call to Fireworks, for the last-resort lane (see
-# docs/agy-quota-and-coding-lanes.md). Flex routers are preferred when one
+# One chat-completions call to Fireworks, for a pay-per-use lane a consumer
+# configures (see docs/agy-quota-and-coding-lanes.md). Flex routers are preferred when one
 # exists for the model. Thinking is turned off in the request, because a
 # thinking model can spend the whole output budget on reasoning and return no
 # answer. An empty answer or finish_reason=length is a failure: nothing is

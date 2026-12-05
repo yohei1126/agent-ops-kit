@@ -39,43 +39,45 @@ Rules:
 
 ## Coding lane order
 
-Use the first lane that has capacity, then fall through.
+The order is the consumer's data, not kit text. A consumer lists the entries
+of its `coding` lane in its agent config (`AGENT_OPS_KIT_CONFIG`, shaped like
+[`templates/agent-config.example.json`](../templates/agent-config.example.json)),
+and `scripts/agent-launch.sh` takes the first entry that is launchable, so
+moving an entry changes the priority without touching kit. Kit ships launchers
+for these kinds of entry:
 
-1. **`agy` Claude pool.** Start here for coding while the pool has headroom.
-2. **OpenCode on its included plan capacity.** Use the plan until its quota is
-   spent; the plan is a subscription, so no extra capacity is bought for it.
-3. **Command Code (Pro plan) on the box.** Run the official CLI on the box,
-   like OpenCode, through the `scripts/agents/goat` adapter with the pinned
-   lane models for ordinary coding. The CLI always runs with
-   `--no-auto-update`, and the credential is injected by the environment.
-   `agy` is the only coding lane that stays on the workstation.
-4. **Fireworks, the last resort.** See
-   [Fireworks as the last resort](#fireworks-as-the-last-resort).
+- **`agy`** (Claude or Gemini pools), on the workstation. It is the only coding
+  lane that stays there; a seat is bot-launchable only when its config says
+  `who_can_launch: bot`.
+- **OpenCode**, on the box, within the capacity of the consumer's plan (see
+  [`opencode-thrift.md`](opencode-thrift.md)).
+- **Command Code**, on the box like OpenCode, through the
+  `scripts/agents/goat` adapter. The official CLI always runs with
+  `--no-auto-update`, and the credential is injected by the environment.
+- **Fireworks**, a pay-per-use entry, through
+  [`scripts/fireworks-flex.sh`](../scripts/fireworks-flex.sh) for one-shot
+  calls. Whether to use a pay-per-use entry at all, where it sits in the order,
+  and how much balance may sit behind it are the consumer's decisions. A
+  consumer that wants a hard ceiling can fund the provider account with a
+  prepaid balance and leave automatic top-up off, so the balance is the cap;
+  that setting lives at the provider, not in kit.
 
-Fall through only when the earlier lane is exhausted or unavailable. Cursor
-cloud coding agents are not a step in this order: they share quota with chat,
-so use them for small tasks the operator names. Record the lane used in the job `SUMMARY`
-so the weekly digest can report allocation (see
+Fall through only when the earlier entry is exhausted or unavailable. Record the
+lane used in the job `SUMMARY` so the weekly digest can report allocation (see
 [weekly progress cost section](tooling-and-cost.md#weekly-progress-cost-section)).
 
-## Fireworks as the last resort
+## Fireworks Flex launcher
 
-When OpenCode, Command Code, the Google AI Pro perks (Gemini Batch and the
-like) and the `agy` quotas are all exhausted, continue any work on Fireworks,
-coding included, instead of stopping.
+`scripts/fireworks-flex.sh` is a mechanism, not a policy:
 
-- The maintainer buys a small prepaid balance personally. Auto Reload stays off,
-  so the balance is the spend cap. A bot never buys credit and never turns
-  Auto Reload on.
-- Prefer a Flex router when the model has one. Use
-  [`scripts/fireworks-flex.sh`](../scripts/fireworks-flex.sh) for one-shot
-  model checks and summaries. It sends `reasoning_effort` as `none`, because a
-  thinking model otherwise spends the whole output cap on reasoning and
-  returns empty content. An empty answer or `finish_reason=length` exits
-  non-zero and writes nothing.
+- It prefers a Flex router when the model has one (the default model id is a
+  Flex router; `--model` or `FIREWORKS_MODEL` overrides it).
+- It sends `reasoning_effort` as `none`, because a thinking model otherwise
+  spends the whole output cap on reasoning and returns empty content. An empty
+  answer or `finish_reason=length` exits non-zero and writes nothing.
 - Send only text that may leave for a third-party provider. The launcher
   refuses input and answers that match the secret patterns in `policy/rules`.
-- Record the lane and the model in the job `SUMMARY`, as for every other lane.
+- It needs `FIREWORKS_API_KEY` in the environment and never prints it.
 
 ## Related lanes
 

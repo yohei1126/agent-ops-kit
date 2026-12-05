@@ -124,7 +124,20 @@ mk_prs() { # N... : owner drafts at head sha<N>
   done
   echo "$out]" > "$MOCK_DIR/prs-yohei1126_agent-ops-kit.json"
 }
-gb() { # args -> out, err, rc
+# Fixture monthly budget. These numbers belong to this test only; kit ships no
+# budget, and the runner refuses to reserve without a consumer-provided file.
+budget_fixture="$work/budget-fixture.txt"
+cat > "$budget_fixture" <<'EOF_BUDGET'
+# fixture caps for this test
+month_batches=50
+month_requests=100
+month_check_requests=50
+month_in_tokens=3000000
+month_out_tokens=700000
+month_cost_microusd=5000000
+EOF_BUDGET
+gb() { # args -> out, err, rc; BUDGET_FILE overrides the fixture budget (empty means unset)
+  if [ "${BUDGET_FILE+set}" = set ] && [ -z "$BUDGET_FILE" ]; then unset GEMINI_BATCH_BUDGET_FILE; else export GEMINI_BATCH_BUDGET_FILE="${BUDGET_FILE:-$budget_fixture}"; fi
   GEMINI_API_KEY="$KEY" GEMINI_BATCH_NOW="$NOW_USE" PATH="$fake_bin:$PATH" \
     bash "$gb_script" --state "$STATE" "$@" > "$work/out" 2> "$work/err"
   rc=$?
@@ -302,14 +315,14 @@ gb scan; gb submit
 new_case; mk_prs 1 2 3
 gb scan
 mkdir -p "$STATE/counters"
-echo '{"batches":2,"requests":59,"check_requests":59,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
+echo '{"batches":2,"requests":49,"check_requests":49,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
 gb submit
 [ "$rc" = 1 ] && [ "$(posts)" = 0 ] && [ "$(count_status queued)" = 3 ]; check "monthly PR cap: nothing submitted" "$?"
-case "$err" in *gbatch.forbid.month-check-requests*) ok "cap refusal names the rule" ;; *) bad "cap refusal names the rule" "$err" ;; esac
+case "$err" in *budget.month_check_requests*) ok "cap refusal names the key" ;; *) bad "cap refusal names the key" "$err" ;; esac
 
 new_case; mk_prs 1 2 3
 gb scan
-echo '{"batches":2,"requests":2,"check_requests":2,"in_tokens":100,"out_tokens":100,"cost_microusd":7799999}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
+echo '{"batches":2,"requests":2,"check_requests":2,"in_tokens":100,"out_tokens":100,"cost_microusd":4999999}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
 gb submit
 [ "$rc" = 1 ] && [ "$(posts)" = 0 ]; check "monthly cost cap: nothing submitted" "$?"
 
@@ -573,16 +586,16 @@ gb reserve --job eval --requests 2 --in-tokens 1000 --id res-eval-1
 [ "$rc" = 0 ] && [ "$out" = "res-eval-1" ] && [ "$(posts)" = 0 ]; check "reserve eval returns id with no provider call" "$?"
 jq -e '.batches==1 and .requests==2 and .check_requests==0 and .in_tokens==1000 and .out_tokens==32768 and .cost_microusd==329680' "$STATE/counters/$cur_month.json" >/dev/null; check "reserve eval counts shared caps but not check_requests" "$?"
 jq -e '.status=="reserved" and .job=="eval" and .model=="gemini-4-argon" and .reserved.out_tokens==32768' "$STATE/budget-ledger/res-eval-1.json" >/dev/null; check "reserve eval ledger pins gemini-4-argon" "$?"
-gb reserve --job eval --requests 121 --in-tokens 1000 --id res-eval-over
+gb reserve --job eval --requests 101 --in-tokens 1000 --id res-eval-over
 [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/res-eval-over.json" ]; check "reserve eval over the shared request cap fails closed" "$?"
-case "$err" in *gbatch.forbid.month-requests*) ok "eval cap refusal names the shared rule" ;; *) bad "eval cap refusal names the shared rule" "$err" ;; esac
-echo '{"batches":1,"requests":60,"check_requests":60,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$cur_month.json"
+case "$err" in *budget.month_requests*) ok "eval cap refusal names the shared key" ;; *) bad "eval cap refusal names the shared key" "$err" ;; esac
+echo '{"batches":1,"requests":50,"check_requests":50,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$cur_month.json"
 gb reserve --job eval --requests 1 --in-tokens 100 --id res-eval-nocheckcap
-[ "$rc" = 0 ] && jq -e '.check_requests==60 and .requests==61' "$STATE/counters/$cur_month.json" >/dev/null; check "eval is allowed when the check cap is full" "$?"
+[ "$rc" = 0 ] && jq -e '.check_requests==50 and .requests==51' "$STATE/counters/$cur_month.json" >/dev/null; check "eval is allowed when the check cap is full" "$?"
 gb reserve --job check --requests 1 --in-tokens 100 --id res-chk-full
 [ "$rc" = 1 ]; check "check is refused when the check cap is full" "$?"
 gb import --id ext-eval-1 --job eval --requests 2 --in-tokens 10 --out-tokens 10 --cost-microusd 10
-[ "$rc" = 0 ] && jq -e '.check_requests==60' "$STATE/counters/$cur_month.json" >/dev/null; check "import eval does not count as check" "$?"
+[ "$rc" = 0 ] && jq -e '.check_requests==50' "$STATE/counters/$cur_month.json" >/dev/null; check "import eval does not count as check" "$?"
 
 # reserve: under budget succeeds, writes counters and budget ledger, no provider submit
 new_case
@@ -592,9 +605,9 @@ jq -e '.batches==1 and .requests==2 and .check_requests==0 and .in_tokens==1000 
 jq -e '.status=="reserved" and .job=="security" and .reserved.out_tokens==16384' "$STATE/budget-ledger/res-sec-1.json" >/dev/null; check "reserve writes budget ledger" "$?"
 
 # reserve: over cap refuses with same policy rule as submit
-gb reserve --job check --requests 61 --in-tokens 1000 --id res-over-cap
+gb reserve --job check --requests 51 --in-tokens 1000 --id res-over-cap
 [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/res-over-cap.json" ]; check "reserve over cap fails closed" "$?"
-case "$err" in *gbatch.forbid.month-check-requests*) ok "reserve cap refusal names the rule" ;; *) bad "reserve cap refusal names the rule" "$err" ;; esac
+case "$err" in *budget.month_check_requests*) ok "reserve cap refusal names the key" ;; *) bad "reserve cap refusal names the key" "$err" ;; esac
 
 # settle: dry-run leaves reservation unchanged
 gb settle --id res-sec-1 --in-tokens 500 --out-tokens 1000 --cost-microusd 4125 --dry-run
@@ -632,10 +645,10 @@ gb import --id ext-dry --job eval --requests 1 --in-tokens 100 --out-tokens 50 -
 [ "$rc" = 0 ] && [ ! -e "$STATE/budget-ledger/ext-dry.json" ]; check "import --dry-run writes no ledger" "$?"
 
 # import: records external usage even over cap, then reserve/submit fail closed
-gb import --id ext-1 --job eval --requests 5 --in-tokens 2000 --out-tokens 1000 --cost-microusd 7800000 --api-name batches/ext-1
+gb import --id ext-1 --job eval --requests 5 --in-tokens 2000 --out-tokens 1000 --cost-microusd 5000000 --api-name batches/ext-1
 [ "$rc" = 0 ]; check "import over-cap usage still records" "$?"
-jq -e '.batches==2 and .requests==7 and .cost_microusd==7804125' "$STATE/counters/$cur_month.json" >/dev/null; check "import appends to monthly counters" "$?"
-gb import --id ext-1 --job eval --requests 5 --in-tokens 2000 --out-tokens 1000 --cost-microusd 7800000 --api-name batches/ext-1
+jq -e '.batches==2 and .requests==7 and .cost_microusd==5004125' "$STATE/counters/$cur_month.json" >/dev/null; check "import appends to monthly counters" "$?"
+gb import --id ext-1 --job eval --requests 5 --in-tokens 2000 --out-tokens 1000 --cost-microusd 5000000 --api-name batches/ext-1
 [ "$rc" = 0 ] && jq -e '.batches==2' "$STATE/counters/$cur_month.json" >/dev/null; check "second identical import is idempotent" "$?"
 gb reserve --job security --requests 1 --in-tokens 100 --id res-after-import
 [ "$rc" = 1 ]; check "reserve after over-cap import fails closed" "$?"
@@ -691,9 +704,35 @@ while [ "$n" -lt 70 ]; do
   [ "$rc" = 0 ] || break
   n=$((n + 1))
 done
-[ "$n" = 47 ] && [ "$rc" = 1 ]; check "sequential check reservations stop at 47" "$?"
-case "$err" in *gbatch.forbid.month-cost*) ok "the sequential refusal names the cost cap" ;; *) bad "the sequential refusal names the cost cap" "$err" ;; esac
-jq -e '.check_requests==47 and .batches==47 and .out_tokens==770048 and .cost_microusd<=7800000' "$STATE/counters/$cur_month.json" >/dev/null; check "at the refusal every count and token cap is still below its limit" "$?"
+[ "$n" = 30 ] && [ "$rc" = 1 ]; check "sequential check reservations stop at 30" "$?"
+case "$err" in *budget.month_cost_microusd*) ok "the sequential refusal names the cost cap" ;; *) bad "the sequential refusal names the cost cap" "$err" ;; esac
+jq -e '.check_requests==30 and .batches==30 and .out_tokens==491520 and .cost_microusd<=5000000' "$STATE/counters/$cur_month.json" >/dev/null; check "at the refusal every count and token cap is still below its limit" "$?"
+
+# the consumer budget file: missing, malformed or incomplete refuses every reservation
+budget_refuses() { # NAME FILE_OR_EMPTY WORD
+  new_case
+  BUDGET_FILE="$2" gb reserve --job security --requests 1 --in-tokens 100 --id "bud-$1"
+  [ "$rc" = 1 ] && [ ! -e "$STATE/budget-ledger/bud-$1.json" ]; check "budget file: $1 refuses and reserves nothing" "$?"
+  case "$err" in *"$3"*) ok "budget file: $1 names the cause" ;; *) bad "budget file: $1 names the cause" "$err" ;; esac
+}
+budget_refuses unset "" "GEMINI_BATCH_BUDGET_FILE is not set"
+budget_refuses unreadable "$work/no-such-budget" "not readable"
+printf 'month_batches=5\nmonth_requests=5\n' > "$work/b-incomplete"; budget_refuses incomplete "$work/b-incomplete" "all six caps"
+sed 's/month_cost_microusd=.*/month_cost_microusd=abc/' "$budget_fixture" > "$work/b-nan"; budget_refuses non-numeric "$work/b-nan" "whole number"
+{ cat "$budget_fixture"; echo month_batches=9; } > "$work/b-dup"; budget_refuses duplicate "$work/b-dup" "duplicate key"
+{ cat "$budget_fixture"; echo month_typo=9; } > "$work/b-unk"; budget_refuses unknown-key "$work/b-unk" "unknown key"
+printf 'month_batches 5\n' > "$work/b-noeq"; budget_refuses no-equals "$work/b-noeq" "KEY=VALUE"
+: > "$work/b-empty"; budget_refuses empty-file "$work/b-empty" "all six caps"
+# the shipped example is a valid file with small placeholder values
+new_case
+BUDGET_FILE="$repo_root/templates/gemini-batch-budget.example" gb reserve --job security --requests 1 --in-tokens 100 --id bud-example
+[ "$rc" = 0 ]; check "the shipped example budget file is accepted" "$?"
+# a cap of zero is a valid file that refuses everything
+sed 's/month_batches=.*/month_batches=0/' "$budget_fixture" > "$work/b-zero"
+new_case
+BUDGET_FILE="$work/b-zero" gb reserve --job security --requests 1 --in-tokens 100 --id bud-zero
+[ "$rc" = 1 ]; check "a zero batch cap refuses" "$?"
+case "$err" in *budget.month_batches*) ok "a zero batch cap names the key" ;; *) bad "a zero batch cap names the key" "$err" ;; esac
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

@@ -134,8 +134,7 @@ out="$(agent_config_select coding maintainer)"
 expect_eq "5: coding maintainer selects the first entry" "$out" "goat"
 out="$(agent_config_select coding bot)"
 expect_eq "5: coding bot selects the first bot entry" "$out" "goat"
-# Lane orders as set by the ops lane on behalf of the maintainer: fixed-quota
-# agents first, then prepaid credits, Cursor last (coding only).
+# The shipped example order (a consumer sets its own).
 out="$(jq -r '[.lanes.coding.entries[].agent] | join(" ")' "$example")"
 expect_eq "5: coding lane order puts fixed-quota agents first" "$out" \
   "goat agy-subscription codex opencode-fireworks cursor"

@@ -10,8 +10,10 @@
 # evaluation run, Argon), is reserve/settle/release/import only: kit never
 # submits it, it counts toward the shared monthly caps but not check_requests.
 # Allowlist, visibility, pinned model ids,
-# the owner-to-author mapping, caps and secret patterns are policy data
-# (policy/rules, actions gemini-batch.*). Bash 3.2 compatible. Never prints
+# the owner-to-author mapping, per-request limits and secret patterns are
+# policy data (policy/rules, actions gemini-batch.*). The monthly caps are the
+# consumer's own values, read from GEMINI_BATCH_BUDGET_FILE; kit ships none and
+# refuses a reservation without them. Bash 3.2 compatible. Never prints
 # the API key.
 # Private repositories are refused unless the consumer opts one in through its
 # own config (GEMINI_BATCH_PRIVATE_REPOS or GEMINI_BATCH_PRIVATE_REPOS_FILE);
@@ -87,11 +89,19 @@ file GEMINI_BATCH_PRIVATE_REPOS_FILE. Kit lists none. For these repositories
 the diff is sent to the Gemini API after gitleaks passes on it; a finding, a
 missing gitleaks or a gitleaks error submits nothing. Weekly jobs stay public.
 
+Monthly budget (consumer-provided): GEMINI_BATCH_BUDGET_FILE names a file with
+one KEY=VALUE line per cap (# starts a comment): month_batches, month_requests,
+month_check_requests, month_in_tokens, month_out_tokens and month_cost_microusd,
+all required, whole numbers. Kit ships no values; copy
+templates/gemini-batch-budget.example and set your own. A missing, unreadable,
+incomplete, duplicated, unknown or non-numeric entry refuses every reservation.
+
 Needs GEMINI_API_KEY (value is never printed), gh, jq, curl, and gitleaks for
 an opted-in private repository.
 Fail-closed rules: a private or non-allowlisted repo, a fork, non-draft or
-closed PR, a non-pinned or null model id, an input with a secret pattern, or
-a run over a cap submits nothing. Caps hold reservations (upper bounds).
+closed PR, a non-pinned or null model id, an input with a secret pattern, a
+missing monthly budget file, or a run over a cap submits nothing. Caps hold
+reservations (upper bounds).
 A crash between submit and its state write leaves a "submitting" batch; every
 command then refuses until the maintainer resolves it.
 
@@ -325,10 +335,58 @@ brief_for() {
   esac
 }
 
-# reserve JOB REQS IN_TOKENS_TOTAL MAX_REQ_IN: policy budget check, then
-# persist the reservation. Prints nothing; returns 1 when over a cap.
+# Consumer monthly budget. GEMINI_BATCH_BUDGET_FILE holds one KEY=VALUE line per
+# cap; kit ships no values. A missing, unreadable, incomplete, duplicated,
+# unknown or non-numeric entry refuses (returns 1), so there is never a default
+# cap and never an unlimited run.
+BUDGET_KEYS="month_batches month_requests month_check_requests month_in_tokens month_out_tokens month_cost_microusd"
+BUDGET_LOADED=0
+BUD_BATCHES=0; BUD_REQUESTS=0; BUD_CHECKS=0; BUD_IN=0; BUD_OUT=0; BUD_COST=0
+load_budget() {
+  local f="${GEMINI_BATCH_BUDGET_FILE:-}" line k v seen=" " n=0
+  [ "$BUDGET_LOADED" = 1 ] && return 0
+  [ -n "$f" ] || { log "GEMINI_BATCH_BUDGET_FILE is not set; refused" >&2; return 1; }
+  [ -r "$f" ] || { log "GEMINI_BATCH_BUDGET_FILE is not readable; refused" >&2; return 1; }
+  while IFS= read -r line || [ -n "$line" ]; do
+    line="$(printf '%s' "${line%%#*}" | tr -d ' \t\r')"
+    [ -n "$line" ] || continue
+    case "$line" in *=*) ;; *) log "budget file: line without KEY=VALUE; refused" >&2; return 1 ;; esac
+    k="${line%%=*}"; v="${line#*=}"
+    case " $BUDGET_KEYS " in *" $k "*) ;; *) log "budget file: unknown key '$k'; refused" >&2; return 1 ;; esac
+    case "$seen" in *" $k "*) log "budget file: duplicate key '$k'; refused" >&2; return 1 ;; esac
+    case "$v" in '' | *[!0-9]*) log "budget file: $k must be a whole number; refused" >&2; return 1 ;; esac
+    [ "${#v}" -le 15 ] || { log "budget file: $k is too long; refused" >&2; return 1; }
+    v=$((10#$v))
+    seen="$seen$k "
+    n=$((n + 1))
+    case "$k" in
+      month_batches) BUD_BATCHES="$v" ;;
+      month_requests) BUD_REQUESTS="$v" ;;
+      month_check_requests) BUD_CHECKS="$v" ;;
+      month_in_tokens) BUD_IN="$v" ;;
+      month_out_tokens) BUD_OUT="$v" ;;
+      month_cost_microusd) BUD_COST="$v" ;;
+    esac
+  done < "$f"
+  [ "$n" = 6 ] || { log "budget file: all six caps are required ($n found); refused" >&2; return 1; }
+  BUDGET_LOADED=1
+}
+# budget_over BATCHES REQUESTS CHECKS IN OUT COST: prints the first cap that the
+# new monthly totals exceed (nothing when all hold).
+budget_over() {
+  [ "$1" -le "$BUD_BATCHES" ] || { printf month_batches; return 0; }
+  [ "$2" -le "$BUD_REQUESTS" ] || { printf month_requests; return 0; }
+  [ "$3" -le "$BUD_CHECKS" ] || { printf month_check_requests; return 0; }
+  [ "$4" -le "$BUD_IN" ] || { printf month_in_tokens; return 0; }
+  [ "$5" -le "$BUD_OUT" ] || { printf month_out_tokens; return 0; }
+  [ "$6" -le "$BUD_COST" ] || { printf month_cost_microusd; return 0; }
+  return 0
+}
+
+# reserve JOB REQS IN_TOKENS_TOTAL MAX_REQ_IN: policy limits, consumer monthly
+# caps, then persist the reservation. Prints nothing; returns 1 when over a cap.
 reserve() {
-  local job="$1" reqs="$2" tin="$3" reqin="$4" model p_in p_out mout out cost c_b=0 c_r=0 c_c=0 c_i=0 c_o=0 c_k=0 n_b n_r n_c n_i n_o n_k
+  local job="$1" reqs="$2" tin="$3" reqin="$4" over model p_in p_out mout out cost c_b=0 c_r=0 c_c=0 c_i=0 c_o=0 c_k=0 n_b n_r n_c n_i n_o n_k
   if [ -f "$counters" ]; then
     validate_counters "$counters"
     c_b="$(jq .batches "$counters")"
@@ -350,9 +408,10 @@ reserve() {
   n_i=$((c_i + tin))
   n_o=$((c_o + out))
   n_k=$((c_k + cost))
-  allowed gemini-batch.budget "$job" "req_in_tokens=$reqin" "batch_in_tokens=$tin" "month_batches=$n_b" \
-    "month_requests=$n_r" "month_check_requests=$n_c" "month_in_tokens=$n_i" "month_out_tokens=$n_o" \
-    "month_cost_microusd=$n_k" || { log "cap reached for $job ($(pol gemini-batch.budget "$job" "req_in_tokens=$reqin" "batch_in_tokens=$tin" "month_batches=$n_b" "month_requests=$n_r" "month_check_requests=$n_c" "month_in_tokens=$n_i" "month_out_tokens=$n_o" "month_cost_microusd=$n_k")); nothing submitted" >&2; return 1; }
+  load_budget || return 1
+  allowed gemini-batch.budget "$job" "req_in_tokens=$reqin" "batch_in_tokens=$tin" || { log "limit reached for $job ($(pol gemini-batch.budget "$job" "req_in_tokens=$reqin" "batch_in_tokens=$tin")); nothing submitted" >&2; return 1; }
+  over="$(budget_over "$n_b" "$n_r" "$n_c" "$n_i" "$n_o" "$n_k")"
+  [ -z "$over" ] || { log "cap reached for $job (DENY budget.$over); nothing submitted" >&2; return 1; }
   RESERVED_MODEL="$model"
   RESERVED_OUT="$out"
   RESERVED_COST="$cost"

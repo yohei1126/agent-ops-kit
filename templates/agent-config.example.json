@@ -18,7 +18,7 @@
       "who_can_launch": "bot",
       "provisioned": true,
       "overages": "never",
-      "_comment": "Consumer subscription seat. The maintainer allows bots to launch the official, unmodified agy CLI in headless print mode: a fresh --new-project session per run, one session per working tree, no --continue, no overages, no use of the login outside agy. Set who_can_launch back to maintainer if your plan forbids automation. The coding entry stays an issue hand-off."
+      "_comment": "Consumer subscription seat. With who_can_launch set to bot, a bot may launch the official, unmodified agy CLI in headless print mode: a fresh --new-project session per run, one session per working tree, no --continue, no overages, no use of the login outside agy. Set who_can_launch to maintainer if your plan forbids automation. The coding entry stays an issue hand-off."
     },
     "agy-api-key": {
       "adapter": "agy",
@@ -45,7 +45,7 @@
       "who_can_launch": "bot",
       "provisioned": true,
       "overages": "never",
-      "_comment": "Last resort: prepaid Fireworks balance bought by the maintainer, Auto Reload off, Flex preferred; used for any work once every subscription and perk lane is exhausted. Adapter not shipped yet; scripts/fireworks-flex.sh covers one-shot calls."
+      "_comment": "Pay-per-use Fireworks entry. Spend is bounded by the balance the consumer funds at the provider, so keep automatic top-up off if you want that balance to be the cap. Adapter not shipped yet; scripts/fireworks-flex.sh covers one-shot calls."
     },
     "cursor": {
       "adapter": "cursor",
@@ -59,7 +59,7 @@
   },
   "lanes": {
     "coding": {
-      "_comment": "Entry order of this example: the fixed-quota agents first (Command Code, agy, Codex), then the prepaid Fireworks balance as the last resort when every earlier lane is exhausted; the fall-through order itself is in docs/agy-quota-and-coding-lanes.md. The Cursor entry is for small tasks the operator names, because it shares quota with chat; it is not a default lane. The agy entry is an issue hand-off.",
+      "_comment": "Example order only: a consumer sets its own order in its own config, and the first launchable entry is used (see docs/agy-quota-and-coding-lanes.md). The agy entry is an issue hand-off for remote maintainer runs.",
       "entries": [
         {
           "agent": "goat",
