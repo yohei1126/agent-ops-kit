@@ -139,11 +139,11 @@ git -C "$clone4" remote add origin "git@example.com:solo"
 git -C "$clone4" worktree add -b branch-bad "$badorigin_wt" >/dev/null 2>&1
 
 # Pull request fixtures, one file per branch name.
-cat > "$pr_dir/branch-merged.json" <<'EOF'
-[{"number":42,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/42"}]
+cat > "$pr_dir/branch-merged.json" <<EOF
+[{"number":42,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/42","headRefOid":"$(git -C "$root/wt-merged" rev-parse HEAD)"}]
 EOF
-cat > "$pr_dir/branch-closed.json" <<'EOF'
-[{"number":43,"state":"CLOSED","isDraft":false,"url":"https://example.com/pulls/43"}]
+cat > "$pr_dir/branch-closed.json" <<EOF
+[{"number":43,"state":"CLOSED","isDraft":false,"url":"https://example.com/pulls/43","headRefOid":"$(git -C "$root/wt-closed" rev-parse HEAD)"}]
 EOF
 cat > "$pr_dir/branch-open.json" <<'EOF'
 [{"number":7,"state":"OPEN","isDraft":false,"url":"https://example.com/pulls/7"}]
@@ -154,14 +154,14 @@ EOF
 cat > "$pr_dir/branch-nopr.json" <<'EOF'
 []
 EOF
-cat > "$pr_dir/branch-unpushed.json" <<'EOF'
-[{"number":46,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/46"}]
+cat > "$pr_dir/branch-unpushed.json" <<EOF
+[{"number":46,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/46","headRefOid":"$(git -C "$root/wt-unpushed" rev-parse HEAD~1)"}]
 EOF
-cat > "$pr_dir/branch-quote.json" <<'EOF'
-[{"number":45,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/45"}]
+cat > "$pr_dir/branch-quote.json" <<EOF
+[{"number":45,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/45","headRefOid":"$(git -C "$quote_wt" rev-parse HEAD)"}]
 EOF
-cat > "$pr_dir/branch-solo.json" <<'EOF'
-[{"number":50,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/50"}]
+cat > "$pr_dir/branch-solo.json" <<EOF
+[{"number":50,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/50","headRefOid":"$(git -C "$noorigin_wt" rev-parse HEAD)"}]
 EOF
 
 real_git="$(command -v git)"
@@ -578,10 +578,10 @@ expect_no_line "dirty: no cargo command" "( cd "
 expect_no_line "dirty: no remove command" "worktree remove"
 expect_gh_calls "dirty: no gh call" 0
 
-run_frozen "unpushed commits" --worktree "$root/wt-unpushed"
+run_frozen "head differs from pull request" --worktree "$root/wt-unpushed"
 expect_status "unpushed: exits 0" 0
 expect_line "unpushed: pull request row" "  pull request:  #46 MERGED https://example.com/pulls/46"
-expect_line "unpushed: reason" "  state:         not ready: unpushed commits"
+expect_line "unpushed: reason" "  state:         not ready: head differs from pull request"
 expect_no_line "unpushed: no cargo command" "( cd "
 expect_gh_calls "unpushed: one gh call" 1
 
@@ -603,8 +603,67 @@ expect_line "squashed: remove command" "    git -C '$clone3' worktree remove '$s
 commit_file "$squashed_wt" "src/lib.rs" "pub fn q2() {}"
 run_frozen "squashed plus a new commit" --worktree "$squashed_wt" --repo example-org/example-repo
 expect_status "squashed extra: exits 0" 0
-expect_line "squashed extra: not ready" "  state:         not ready: unpushed commits"
+expect_line "squashed extra: not ready" "  state:         not ready: head differs from pull request"
 expect_no_line "squashed extra: no cargo command" "( cd "
+
+# multi: an open pull request and an older merged one share a branch name.
+multi_wt="$work_tmp/wt-multi"
+git -C "$clone3" worktree add -b branch-multi "$multi_wt" >/dev/null 2>&1
+commit_file "$multi_wt" "src/lib.rs" "pub fn m() {}"
+multi_head="$(git -C "$multi_wt" rev-parse HEAD)"
+cat > "$pr_dir/branch-multi.json" <<EOT
+[{"number":60,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/60","headRefOid":"$multi_head"},{"number":61,"state":"OPEN","isDraft":false,"url":"https://example.com/pulls/61","headRefOid":"$multi_head"}]
+EOT
+run_frozen "open and merged pull requests" --worktree "$multi_wt" --repo example-org/example-repo
+expect_status "multi: exits 0" 0
+expect_line "multi: the open pull request wins" "  state:         not ready: open pull request"
+expect_no_line "multi: no cargo command" "( cd "
+
+# reused: a merged pull request recorded an older head; the branch moved on and
+# the new commit is pushed.
+reused_wt="$work_tmp/wt-reused"
+git -C "$clone3" worktree add -b branch-reused "$reused_wt" >/dev/null 2>&1
+commit_file "$reused_wt" "src/lib.rs" "pub fn r1() {}"
+reused_old="$(git -C "$reused_wt" rev-parse HEAD)"
+commit_file "$reused_wt" "src/lib.rs" "pub fn r2() {}"
+git -C "$clone3" push -q backup "refs/heads/branch-reused:refs/heads/branch-reused"
+cat > "$pr_dir/branch-reused.json" <<EOT
+[{"number":62,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/62","headRefOid":"$reused_old"}]
+EOT
+run_frozen "reused branch name" --worktree "$reused_wt" --repo example-org/example-repo
+expect_status "reused: exits 0" 0
+expect_line "reused: not ready" "  state:         not ready: head differs from pull request"
+expect_no_line "reused: no cargo command" "( cd "
+
+# hidden untracked: configuration hides untracked files from plain status.
+hidden_wt="$work_tmp/wt-hidden"
+git -C "$clone3" worktree add -b branch-hidden "$hidden_wt" >/dev/null 2>&1
+commit_file "$hidden_wt" "src/lib.rs" "pub fn u() {}"
+cat > "$pr_dir/branch-hidden.json" <<EOT
+[{"number":63,"state":"MERGED","isDraft":false,"url":"https://example.com/pulls/63","headRefOid":"$(git -C "$hidden_wt" rev-parse HEAD)"}]
+EOT
+git -C "$clone3" config status.showUntrackedFiles no
+printf 'scratch\n' > "$hidden_wt/untracked.txt"
+run_frozen "hidden untracked file" --worktree "$hidden_wt" --repo example-org/example-repo
+expect_status "hidden: exits 0" 0
+expect_line "hidden: untracked work still makes it dirty" "  state:         not ready: dirty tree"
+git -C "$clone3" config --unset status.showUntrackedFiles
+rm -f "$hidden_wt/untracked.txt"
+
+# a main clone whose path contains a worktrees directory is still a main tree.
+mkdir -p "$work_tmp/worktrees"
+nested_clone="$work_tmp/worktrees/clone"
+git_init "$nested_clone"
+commit_file "$nested_clone" "README.md" "fixture clone under a worktrees directory"
+run_frozen "main clone under a worktrees directory" --worktree "$nested_clone" --repo example-org/example-repo
+expect_status "nested main: exits 0" 0
+expect_line "nested main: reported as the main working tree" "  state:         not ready: main working tree"
+expect_no_line "nested main: no remove command" "worktree remove"
+
+# non-GitHub origins are never looked up on the default host.
+run_frozen "unusable origin host" --worktree "$badorigin_wt"
+expect_line "host: non-GitHub origin is unusable" "  state:         not ready: unusable origin remote"
+expect_gh_calls "host: no gh call" 0
 
 run_frozen "detached head" --worktree "$root/wt-detached"
 expect_status "detached: exits 0" 0
@@ -674,7 +733,7 @@ expect_contains "list: open reason" "not ready: open pull request"
 expect_contains "list: draft reason" "not ready: draft pull request"
 expect_contains "list: nopr reason" "not ready: no pull request"
 expect_contains "list: dirty reason" "not ready: dirty tree"
-expect_contains "list: unpushed reason" "not ready: unpushed commits"
+expect_contains "list: unpushed reason" "not ready: head differs from pull request"
 expect_contains "list: detached reason" "not ready: detached head"
 expect_line "list: rows are numbered from the parent clone" "1. $root/clone"
 expect_gh_calls "list: one gh call per checked branch" 7
@@ -706,7 +765,7 @@ expect_tsv_field "list tsv: open reason" "$root/wt-open" 6 "open pull request"
 expect_tsv_field "list tsv: draft reason" "$root/wt-draft" 6 "draft pull request"
 expect_tsv_field "list tsv: nopr reason" "$root/wt-nopr" 6 "no pull request"
 expect_tsv_field "list tsv: dirty reason" "$root/wt-dirty" 6 "dirty tree"
-expect_tsv_field "list tsv: unpushed reason" "$root/wt-unpushed" 6 "unpushed commits"
+expect_tsv_field "list tsv: unpushed reason" "$root/wt-unpushed" 6 "head differs from pull request"
 expect_tsv_field "list tsv: detached reason" "$root/wt-detached" 6 "detached head"
 expect_tsv_field "list tsv: main tree reason" "$root/clone" 6 "main working tree"
 expect_tsv_field "list tsv: detached has no repo" "$root/wt-detached" 3 "-"

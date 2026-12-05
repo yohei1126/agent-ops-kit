@@ -287,17 +287,17 @@ after every mode and assert it is byte-identical.
 
 ```bash
 scripts/worktree-cleanup-report.sh --worktree "$worktree_dir"
-scripts/worktree-cleanup-report.sh --root "$HOME/agy-work"
+scripts/worktree-cleanup-report.sh --root "$lanes_root"
 ```
 
-A worktree is ready for cleanup only when its checked-out branch has a MERGED
-or CLOSED pull request, its tree has no uncommitted or untracked change, and
-no commit sits outside every remote-tracking ref (unless HEAD is exactly the
-head the pull request recorded, which covers a branch deleted on the remote
-after a squash merge). Anything else is listed as
-not ready with the reason (open or draft pull request, no pull request, dirty
-tree, unpushed commits, detached head, main working tree, or a gh problem) and
-prints no commands.
+A worktree is ready for cleanup only when its branch has no open pull request,
+its latest merged or closed pull request recorded exactly the current HEAD as
+its head (so nothing is unpushed and the branch name was not reused), and its
+tree has no uncommitted or untracked change. Only github.com origins are read;
+pass `--repo` for any other remote. Anything else is listed as not ready with
+the reason (open or draft pull request, no pull request, dirty tree, head
+differs from pull request, detached head, main working tree, or a gh problem)
+and prints no commands.
 
 A lane launcher or collector can call the single-worktree mode when a run
 ends. The call stays exit 0 even when gh is missing or a `gh` call fails; the

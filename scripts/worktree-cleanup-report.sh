@@ -41,16 +41,15 @@ Options:
                      carries found, ready, and the summed target_kb.
   -h, --help         Print this help and exit.
 
-A worktree is ready for cleanup only when its checked-out branch has a
-MERGED or CLOSED pull request, its tree has no uncommitted or untracked
-change, and no commit sits outside every remote-tracking ref (unless HEAD is
-exactly the head the pull request recorded, which covers a branch deleted on
-the remote after a squash merge).
-Anything else is not ready, the row names the reason, and it prints no
-commands. Reasons: open pull request, draft pull request, no pull request,
-dirty tree, unpushed commits, detached head, main working tree, no origin
-remote, unusable origin remote, gh unavailable, gh failure, not a git work
-tree.
+A worktree is ready for cleanup only when its checked-out branch has no open
+pull request, its latest merged or closed pull request recorded exactly the
+current HEAD as its head (so nothing is unpushed and the branch name was not
+reused), and its tree has no uncommitted or untracked change. Only github.com
+origins are read; pass --repo for any other remote. Anything else is not
+ready, the row names the reason, and it prints no commands. Reasons: open pull
+request, draft pull request, no pull request, dirty tree, head differs from
+pull request, detached head, main working tree, no origin remote, unusable
+origin remote, gh unavailable, gh failure, not a git work tree.
 
 Example rows, printed for the maintainer to paste:
   $ ( cd '/lane/worktree' && cargo clean )
@@ -119,6 +118,13 @@ repo_from_url() {
   local rest="$1"
   local owner_path owner name
 
+  # Only github.com remotes are read; gh would query its default host for
+  # any other URL. Use --repo for anything else.
+  case "$rest" in
+    https://github.com/*|http://github.com/*|ssh://git@github.com/*|\
+    git@github.com:*|ssh://github.com/*|git://github.com/*) ;;
+    *) return 0 ;;
+  esac
   case "$rest" in
     *://*) rest="${rest#*://}" ;;
   esac
@@ -126,7 +132,8 @@ repo_from_url() {
     *@*) rest="${rest#*@}" ;;
   esac
   case "$rest" in
-    *:*) rest="${rest#*:}" ;;
+    github.com/*) rest="${rest#github.com/}" ;;
+    github.com:*) rest="${rest#github.com:}" ;;
   esac
   rest="${rest%/}"
   case "$rest" in
@@ -238,11 +245,16 @@ if ! command -v jq >/dev/null 2>&1; then
 fi
 
 pr_fields_jq="$(cat <<'JQ'
+def fields: [((.number // 0) | tostring), (.state // ""),
+             ((.isDraft // false) | tostring), (.url // ""),
+             (.headRefOid // "")] | @tsv;
 if type != "array" then "INVALID"
 elif length == 0 then "NONE"
-else .[0] | [((.number // 0) | tostring), (.state // ""),
-             ((.isDraft // false) | tostring), (.url // ""),
-             (.headRefOid // "")] | @tsv
+else
+  ([.[] | select(.state == "OPEN")][0]) as $open
+  | if $open != null then ($open | fields)
+    else (([.[] | select((.headRefOid // "") == $head)][0]) // .[0]) | fields
+    end
 end
 JQ
 )"
@@ -264,7 +276,7 @@ r_remove=""
 report_one() {
   local wt="$1"
   local top_dir gd ref st origin_url gh_json pr_line
-  local pr_num pr_state pr_draft pr_url pr_head head_sha unpushed common_dir parent_dir
+  local pr_num pr_state pr_draft pr_url pr_head head_sha common_dir parent_dir
 
   r_path="$wt"
   r_branch="-"
@@ -294,23 +306,25 @@ report_one() {
     return 0
   fi
 
-  gd="$(git --no-optional-locks -C "$wt" rev-parse --git-dir 2>/dev/null)" || gd=""
-  case "$gd" in
-    /*) ;;
-    *) gd="$wt/$gd" ;;
-  esac
-  case "$gd" in
-    */worktrees/*) ;;
-    *)
-      # The main working tree of a clone; git refuses to remove it.
-      if ref="$(git --no-optional-locks -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" &&
-         [ -n "$ref" ]; then
-        r_branch="${ref#refs/heads/}"
-      fi
-      r_reason="main working tree"
-      return 0
-      ;;
-  esac
+  gd="$(git --no-optional-locks -C "$wt" rev-parse --path-format=absolute --git-dir 2>/dev/null)" || gd=""
+  common_dir="$(git --no-optional-locks -C "$wt" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || common_dir=""
+  if [ -z "$gd" ] || [ -z "$common_dir" ]; then
+    gd="$(cd -- "$wt" && git --no-optional-locks rev-parse --git-dir 2>/dev/null)" || gd=""
+    common_dir="$(cd -- "$wt" && git --no-optional-locks rev-parse --git-common-dir 2>/dev/null)" || common_dir=""
+    case "$gd" in /*) ;; *) gd="$wt/$gd" ;; esac
+    case "$common_dir" in /*) ;; *) common_dir="$wt/$common_dir" ;; esac
+  fi
+  gd="$(cd -- "$gd" 2>/dev/null && pwd -P)" || gd=""
+  common_dir="$(cd -- "$common_dir" 2>/dev/null && pwd -P)" || common_dir=""
+  if [ -z "$gd" ] || [ -z "$common_dir" ] || [ "$gd" = "$common_dir" ]; then
+    # The main working tree of a clone; git refuses to remove it.
+    if ref="$(git --no-optional-locks -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" &&
+       [ -n "$ref" ]; then
+      r_branch="${ref#refs/heads/}"
+    fi
+    r_reason="main working tree"
+    return 0
+  fi
 
   if ! ref="$(git --no-optional-locks -C "$wt" symbolic-ref -q HEAD 2>/dev/null)" ||
      [ -z "$ref" ]; then
@@ -319,7 +333,7 @@ report_one() {
   fi
   r_branch="${ref#refs/heads/}"
 
-  if ! st="$(git --no-optional-locks -C "$wt" status --porcelain 2>/dev/null)"; then
+  if ! st="$(git --no-optional-locks -C "$wt" status --porcelain --untracked-files=all 2>/dev/null)"; then
     st="unreadable"
   fi
   if [ -n "$st" ]; then
@@ -369,7 +383,9 @@ report_one() {
     return 0
   fi
 
-  pr_line="$(printf '%s' "$gh_json" | jq -r "$pr_fields_jq" 2>/dev/null)" ||
+  head_sha="$(git --no-optional-locks -C "$wt" rev-parse HEAD 2>/dev/null)" ||
+    head_sha=""
+  pr_line="$(printf '%s' "$gh_json" | jq -r --arg head "$head_sha" "$pr_fields_jq" 2>/dev/null)" ||
     pr_line="INVALID"
   case "$pr_line" in
     INVALID)
@@ -413,32 +429,14 @@ EOF
       ;;
   esac
 
-  if ! unpushed="$(git --no-optional-locks -C "$wt" rev-list --count HEAD --not --remotes 2>/dev/null)"; then
-    unpushed=""
-  fi
-  if [ "$unpushed" != "0" ]; then
-    # A merged branch is often deleted on the remote, so its commits sit on
-    # no remote-tracking ref. They are still pushed when HEAD is exactly the
-    # head the pull request recorded.
-    head_sha="$(git --no-optional-locks -C "$wt" rev-parse HEAD 2>/dev/null)" ||
-      head_sha=""
-    if [ -z "$pr_head" ] || [ "$head_sha" != "$pr_head" ]; then
-      r_reason="unpushed commits"
-      return 0
-    fi
-  fi
-
-  if ! common_dir="$(git --no-optional-locks -C "$wt" rev-parse --git-common-dir 2>/dev/null)"; then
-    common_dir=""
-  fi
-  case "$common_dir" in
-    /*) ;;
-    *) common_dir="$wt/$common_dir" ;;
-  esac
-  if [ -z "$common_dir" ]; then
-    r_reason="not a git work tree"
+  # Ready only when HEAD is exactly the head the pull request recorded. A
+  # different HEAD means local commits that were never pushed, or a branch
+  # name that was reused after this pull request ended.
+  if [ -z "$pr_head" ] || [ -z "$head_sha" ] || [ "$head_sha" != "$pr_head" ]; then
+    r_reason="head differs from pull request"
     return 0
   fi
+
   case "$common_dir" in
     */.git) parent_dir="$(dirname "$common_dir")" ;;
     *) parent_dir="$common_dir" ;;
@@ -481,7 +479,7 @@ print_row_tsv() {
 }
 
 if [ "$have_worktree" -eq 1 ]; then
-  wt_phys="$(cd "$worktree_arg" 2>/dev/null && pwd -P)" ||
+  wt_phys="$(cd -- "$worktree_arg" 2>/dev/null && pwd -P)" ||
     usage_error "worktree directory not found: $worktree_arg"
   wt_top="$(git --no-optional-locks -C "$wt_phys" rev-parse --show-toplevel 2>/dev/null)" ||
     usage_error "not a git work tree: $worktree_arg"
@@ -494,7 +492,7 @@ if [ "$have_worktree" -eq 1 ]; then
   exit 0
 fi
 
-root_phys="$(cd "$root_arg" 2>/dev/null && pwd -P)" ||
+root_phys="$(cd -- "$root_arg" 2>/dev/null && pwd -P)" ||
   usage_error "root directory not found: $root_arg"
 
 if ! git_entries="$(find "$root_phys" \( -name .git -type d -print -prune \) \
@@ -506,7 +504,7 @@ candidates=""
 
 add_candidate() {
   local phys
-  if phys="$(cd "$1" 2>/dev/null && pwd -P)"; then
+  if phys="$(cd -- "$1" 2>/dev/null && pwd -P)"; then
     candidates="$candidates$phys"$'\n'
   else
     candidates="$candidates$1"$'\n'
