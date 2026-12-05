@@ -302,7 +302,7 @@ gb scan; gb submit
 new_case; mk_prs 1 2 3
 gb scan
 mkdir -p "$STATE/counters"
-echo '{"batches":2,"requests":14,"check_requests":14,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
+echo '{"batches":2,"requests":44,"check_requests":44,"in_tokens":100,"out_tokens":100,"cost_microusd":100}' > "$STATE/counters/$(date -u -d "@$NOW" +%Y-%m 2>/dev/null || date -u -r "$NOW" +%Y-%m).json"
 gb submit
 [ "$rc" = 1 ] && [ "$(posts)" = 0 ] && [ "$(count_status queued)" = 3 ]; check "monthly PR cap: nothing submitted" "$?"
 case "$err" in *gbatch.forbid.month-check-requests*) ok "cap refusal names the rule" ;; *) bad "cap refusal names the rule" "$err" ;; esac
