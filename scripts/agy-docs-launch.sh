@@ -8,8 +8,8 @@
 #   scripts/agy-docs-launch.sh <repo> <brief-path> [log-stem] [model]
 # Model default: gemini-4-carbon-medium (override via 4th arg, else AGY_DOCS_MODEL, else AGY_MODEL).
 #
-# This wrapper keeps the former CLI, usage text, model default, and exit codes
-# for one release cycle. It resolves the model and delegates to the adapter;
+# This wrapper keeps the former CLI, usage text, and exit codes for one release
+# cycle; the model default changed to gemini-4-carbon-medium. It resolves the model and delegates to the adapter;
 # the adapter keeps the former safety properties:
 # - <repo> is a plain basename under $HOME/agy-work/<repo>.
 # - <brief-path> resolves inside $HOME/agy-inbox/.

@@ -269,9 +269,9 @@ bash 3.2; it never calls the provider, and no production run happens in
 Actions. Moving the production run to Actions is a separate decision.
 
 The monthly caps are policy data in [`../policy/rules`](../policy/rules). The
-job, request and check-request counts stop runaway loops and are set well above
-normal use; the token caps and the monthly cost cap are unchanged, and the cost
-cap is the guard that binds. A reservation is an upper bound (the full output
+job, request and check-request counts are a runaway limit set well above normal
+use; the token caps and the monthly cost cap are unchanged, and under normal use
+the cost cap is the guard that binds. A reservation is an upper bound (the full output
 cap per request), so settle each batch with its actual usage to free the budget.
 
 [`fireworks-flex.sh`](fireworks-flex.sh) is the last-resort Fireworks launcher:

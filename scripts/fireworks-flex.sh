@@ -99,18 +99,35 @@ command -v jq >/dev/null 2>&1 || die "jq is required" 3
 tmpd="$(mktemp -d)"
 trap 'rm -rf "$tmpd"' EXIT
 
-# scan_file FILE LABEL: 0 clean; 1 hit (prints the pattern label, never the match).
+# The secret patterns are policy data. An evaluator failure or an empty list
+# refuses the run instead of skipping the scan.
+patterns="$("$policy_eval" --list-forbids --action gemini-batch.input-scan)" || die "could not read the secret patterns; refused" 3
+[ -n "$patterns" ] || die "the secret pattern list is empty; refused" 3
+
+# scan_file FILE LABEL: 0 clean; 1 hit or grep error (prints the pattern label,
+# never the match).
 scan_file() {
-  local _id ere label hit=0
+  local _id ere label hit=0 rc
   while IFS="$(printf '\t')" read -r _id ere label; do
     [ -n "$ere" ] || continue
-    if LC_ALL=C grep -Eq -- "$ere" "$1"; then
+    rc=0
+    LC_ALL=C grep -Eq -- "$ere" "$1" || rc=$?
+    if [ "$rc" = 0 ]; then
       printf '%s: secret pattern (%s) in %s; refused\n' "$script" "$label" "$2" >&2
       hit=1
+    elif [ "$rc" != 1 ]; then
+      printf '%s: pattern scan failed (%s) on %s; refused\n' "$script" "$label" "$2" >&2
+      hit=1
     fi
-  done < <("$policy_eval" --list-forbids --action gemini-batch.input-scan)
+  done <<EOF_PATTERNS
+$patterns
+EOF_PATTERNS
   return "$hit"
 }
+
+# A failed run must never leave an older answer behind for a caller to use.
+# A dry run changes nothing.
+[ "$dry" = 1 ] || rm -f "$out_file"
 
 {
   cat "$prompt_file"
@@ -133,7 +150,6 @@ if [ "$dry" = 1 ]; then
 fi
 
 [ -n "${FIREWORKS_API_KEY:-}" ] || die "FIREWORKS_API_KEY is not set" 3
-rm -f "$out_file"
 command -v curl >/dev/null 2>&1 || die "curl is required" 3
 base="${FIREWORKS_BASE_URL:-https://api.fireworks.ai/inference/v1}"
 

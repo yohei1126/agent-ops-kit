@@ -402,7 +402,7 @@ expect_jq "1: template keeps the seven read-only commands" \
 wait_for_file "$argv_file"
 expect_argv_pair "1: --settings points at the generated file" "--settings" "$settings"
 expect_argv_pair "1: --project is the checkout" "--project" "$test_home/agy-work/repo"
-expect_argv_pair "1: default model is unchanged" "--model" "gemini-4-carbon-medium"
+expect_argv_pair "1: default model is gemini-4-carbon-medium" "--model" "gemini-4-carbon-medium"
 expect_argv_pair "1: brief is passed with -p" "-p" "Update the docs."
 expect_argv_absent "1: no --dangerously-skip-permissions" "--dangerously-skip-permissions"
 expect_out "1: prints AGY_PID" "AGY_PID="

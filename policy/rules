@@ -723,10 +723,11 @@ action=gemini-batch.budget
 resource=*
 when=batch_in_tokens>400000
 
-# Monthly count caps (jobs, requests, check requests) only stop runaway loops;
-# the monthly cost cap below is the binding guard. Settled usage is far below
-# the upper-bound reservation per request, so the counts are three times the
-# earlier values and the token and cost caps are unchanged.
+# Monthly count caps (jobs, requests, check requests) are a runaway limit set
+# well above normal use; under normal use the monthly cost cap below binds
+# first. Settled usage is far below the upper-bound reservation per request,
+# so the counts are three times the earlier values and the token and cost caps
+# are unchanged.
 
 id=gbatch.forbid.month-batches
 effect=forbid

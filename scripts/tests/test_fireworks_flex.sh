@@ -26,6 +26,7 @@ check() { # NAME CONDITION-RC MSG
 cat > "$fake_bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 set -u
+printf '%s\n' "$*" >> "$MOCK_DIR/argv.log"
 out="" data="" cfg=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -35,7 +36,6 @@ while [ "$#" -gt 0 ]; do
     *) shift ;;
   esac
 done
-printf '%s\n' "$*" >> "$MOCK_DIR/argv.log"
 [ "$cfg" = 1 ] && cat > "$MOCK_DIR/config.stdin"
 [ -n "$data" ] && cp "$data" "$MOCK_DIR/request.json"
 echo x >> "$MOCK_DIR/calls"
@@ -93,6 +93,7 @@ run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort 2048 --mode
 jq -e '.reasoning_effort==2048 and .model=="accounts/fireworks/models/x"' "$MOCK_DIR/request.json" >/dev/null; check "integer effort and --model are passed through" "$?"
 FIREWORKS_MODEL=accounts/fireworks/routers/y-flex run --prompt-file "$work/prompt.txt" --out "$out"
 jq -e '.model=="accounts/fireworks/routers/y-flex"' "$MOCK_DIR/request.json" >/dev/null; check "FIREWORKS_MODEL sets the model" "$?"
+[ -s "$MOCK_DIR/argv.log" ] && grep -q 'chat/completions' "$MOCK_DIR/argv.log"; check "the fake curl records the real argv" "$?"
 grep -q "$KEY" "$MOCK_DIR/argv.log"; [ "$?" != 0 ]; check "the key is not in curl argv" "$?"
 grep -q "$KEY" "$MOCK_DIR/config.stdin"; check "the key reaches curl through the stdin config" "$?"
 case "$so$se" in *"$KEY"*) bad "output never prints the key" "key leaked" ;; *) ok "output never prints the key" ;; esac
@@ -141,8 +142,9 @@ MOCK_CURL_FAIL=1 run --prompt-file "$work/prompt.txt" --out "$out"
 [ "$rc" = 3 ]; check "curl failure: exit 3" "$?"
 
 unset FIREWORKS_API_KEY
-run --prompt-file "$work/prompt.txt" --out "$out"
-[ "$rc" = 3 ] && [ "$(calls)" = 0 ]; check "missing key: exit 3 and no call" "$?"
+printf 'stale\n' > "$work/stale-key.md"
+run --prompt-file "$work/prompt.txt" --out "$work/stale-key.md"
+[ "$rc" = 3 ] && [ "$(calls)" = 0 ] && [ ! -e "$work/stale-key.md" ]; check "missing key: exit 3, no call, stale output removed" "$?"
 export FIREWORKS_API_KEY="$KEY"
 
 printf '== secret scan and dry run ==\n'
@@ -150,8 +152,9 @@ body "$ok_body"
 # Built at run time so this file holds no token-shaped literal.
 tok="ghp_""abcdefghijklmnopqrstuvwxyz0123456789"
 printf 'token %s here\n' "$tok" > "$work/leak.txt"
-run --prompt-file "$work/prompt.txt" --input-file "$work/leak.txt" --out "$out"
-[ "$rc" = 1 ] && [ "$(calls)" = 0 ]; check "a secret pattern in the input is refused before any call" "$?"
+printf 'stale\n' > "$work/stale-leak.md"
+run --prompt-file "$work/prompt.txt" --input-file "$work/leak.txt" --out "$work/stale-leak.md"
+[ "$rc" = 1 ] && [ "$(calls)" = 0 ] && [ ! -e "$work/stale-leak.md" ]; check "a secret pattern in the input is refused before any call and removes stale output" "$?"
 case "$se" in *"secret pattern"*) ok "input refusal names the pattern label" ;; *) bad "input refusal names the pattern label" "$se" ;; esac
 case "$se" in *abcdefghijklmnop*) bad "input refusal never prints the match" "$se" ;; *) ok "input refusal never prints the match" ;; esac
 body "{\"choices\":[{\"message\":{\"content\":\"here $tok leaked\"},\"finish_reason\":\"stop\"}]}"
@@ -160,7 +163,28 @@ run --prompt-file "$work/prompt.txt" --out "$out"
 body "$ok_body"
 run --prompt-file "$work/prompt.txt" --out "$out" --dry-run
 [ "$rc" = 0 ] && [ "$(calls)" = 0 ] && [ ! -e "$out" ]; check "dry run sends nothing and writes nothing" "$?"
+printf 'keep\n' > "$work/keep.md"
+run --prompt-file "$work/prompt.txt" --out "$work/keep.md" --dry-run
+[ "$rc" = 0 ] && [ "$(cat "$work/keep.md")" = keep ]; check "dry run leaves an existing output file alone" "$?"
+
+printf '== a broken pattern source refuses the run ==\n'
+# The launcher resolves policy-eval.sh next to itself, so copy the scripts
+# and break the copy's policy file.
+cp -R "$repo_root/scripts" "$work/scripts-broken"
+mkdir -p "$work/policy-broken"
+: > "$work/policy-broken/rules"
+cp "$work/scripts-broken/fireworks-flex.sh" "$work/scripts-broken/ff.sh"
+rm -f "$MOCK_DIR/calls"
+printf 'stale\n' > "$out"
+POLICY_RULES="$work/policy-broken/rules" "$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
+[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ]; check "an empty pattern list refuses the run before any call" "$?"
 case "$so" in *"reasoning_effort=none"*) ok "dry run reports the effort" ;; *) bad "dry run reports the effort" "$so" ;; esac
+
+# A valid policy file with no secret pattern is also refused, not scanned clean.
+printf 'id=only.permit\neffect=permit\nprincipal=*\naction=other.action\nresource=*\n' > "$work/policy-broken/rules"
+rm -f "$MOCK_DIR/calls"
+POLICY_RULES="$work/policy-broken/rules" "$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
+[ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && grep -q 'pattern list is empty' "$work/se2"; check "a valid policy with no secret patterns refuses the run" "$?"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

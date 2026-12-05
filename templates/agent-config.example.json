@@ -59,7 +59,7 @@
   },
   "lanes": {
     "coding": {
-      "_comment": "Fixed-quota agents first (Command Code, agy, Codex), then OpenCode with the prepaid Fireworks balance as the last resort when every earlier lane is exhausted. The Cursor entry is for small tasks the operator names, because it shares quota with chat; it is not a default lane. The agy entry is an issue hand-off.",
+      "_comment": "Entry order of this example: the fixed-quota agents first (Command Code, agy, Codex), then the prepaid Fireworks balance as the last resort when every earlier lane is exhausted; the fall-through order itself is in docs/agy-quota-and-coding-lanes.md. The Cursor entry is for small tasks the operator names, because it shares quota with chat; it is not a default lane. The agy entry is an issue hand-off.",
       "entries": [
         {
           "agent": "goat",
