@@ -79,6 +79,9 @@ Operators who:
 - [`docs/work-graph/README.md`](docs/work-graph/README.md) describes an optional read-only work-graph script.
 - [`docs/goat-adapter.md`](docs/goat-adapter.md) records why the Command Code
   (Pro plan) adapter defaults to patch mode and when write mode is allowed.
+- [`docs/event-stream.md`](docs/event-stream.md) defines the v1 NDJSON event
+  record schema and job-state projection for agent, runner, and model-check
+  interactions.
 - [`docs/worker-deploy.md`](docs/worker-deploy.md) covers the shared Worker
   deploy path: the reusable `workflow_call` workflow a consumer pins, the local
   script, scoped token and environment setup, the optional smoke and rate-limit
