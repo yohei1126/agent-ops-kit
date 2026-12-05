@@ -828,8 +828,8 @@ out="$(AGENT_OPS_KIT_CONFIG="$example_config" HOME="$test_home" PATH="$test_path
   /bin/bash "$launcher" --lane review --as maintainer --dry-run -- run repo brief 2>"$work_tmp/err-example-null")"
 status=$?
 err="$(cat "$work_tmp/err-example-null")"
-expect_status "24: the example review lane (null Hydrogen id) exits 2" 2
-expect_err "24: the example Cursor refusal says the id is unverified" "null model id (unverified)"
+expect_status "24: the example review lane stops at the review-ready preflight without a PR" 2
+expect_err "24: the example review lane refusal asks for the pinned PR and head" "preflight review-ready"
 out="$(AGENT_OPS_KIT_CONFIG="$example_config" HOME="$test_home" PATH="$test_path" \
   /bin/bash "$launcher" --lane review --as bot --agent agy-api-key --dry-run -- x 2>"$work_tmp/err-example-off")"
 status=$?

@@ -548,13 +548,13 @@ esac
 ex_home="$work_tmp/home-example-review"
 run_example review review --dry-run run-example "$ex_home/agy-work/repo" "$ex_home/agy-inbox/brief.txt"
 if [ "$example_status" -eq 2 ]; then
-  ok "example review lane with a null agy id exits 2"
+  ok "example review lane without a PR exits 2"
 else
-  bad "example review lane with a null agy id exits 2" "exit $example_status: $example_out"
+  bad "example review lane without a PR exits 2" "exit $example_status: $example_out"
 fi
 case "$example_err" in
-  *"null model id (unverified)"*) ok "example review lane refusal says the id is unverified" ;;
-  *) bad "example review lane refusal says the id is unverified" "stderr: $example_err" ;;
+  *"preflight review-ready"*) ok "example review lane refusal asks for the pinned PR and head" ;;
+  *) bad "example review lane refusal asks for the pinned PR and head" "stderr: $example_err" ;;
 esac
 if [ -s "$work_tmp/example-review.argv" ]; then
   bad "example review lane does not start agy" "agy was started"
