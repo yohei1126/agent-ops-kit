@@ -25,6 +25,7 @@ SH
 chmod +x "$stub_bin/gh"
 
 unset DEV_LOOP_PR DEV_LOOP_EXPECT_HEAD DEV_LOOP_REVIEW_READY_CHECKS
+unset DEV_LOOP_CI DEV_LOOP_CI_IGNORE DEV_LOOP_CALLER_CHECKS GITHUB_JOB GITHUB_EVENT_PATH GITHUB_REPOSITORY
 
 checkout="$work_tmp/checkout"
 mkdir -p "$checkout/templates"
@@ -284,6 +285,193 @@ out="$(PATH="$stub_bin:$PATH" FAKE_GH_JSON="$work_tmp/consumer_green.json" \
   --expect-head "${consumer_head:0:7}" 2>"$work_tmp/stderr")"
 status=$?
 expect_status "11: review-ready without model-ids in list passes without kit templates" 0
+
+# 12. CI mode (DEV_LOOP_CI=1): the current job may be pending, nothing else may.
+# rr_env <fixture> <VAR=value>... -- <gate args>
+rr_env() {
+  local fixture_name="$1" envs=()
+  shift
+  while [ "$1" != "--" ]; do
+    envs+=("$1")
+    shift
+  done
+  shift
+  out="$(env ${envs[@]+"${envs[@]}"} PATH="$stub_bin:$PATH" FAKE_GH_JSON="$work_tmp/$fixture_name.json" \
+    FAKE_GH_ARGV="$work_tmp/gh.argv" "$BASH" "$gate" "$@" 2>"$work_tmp/stderr")"
+  status=$?
+  err="$(cat "$work_tmp/stderr")"
+}
+self_pending='{"__typename":"CheckRun","name":"gate-job","status":"IN_PROGRESS","conclusion":null}'
+self_failed='{"__typename":"CheckRun","name":"gate-job","status":"COMPLETED","conclusion":"FAILURE"}'
+macos_pending='{"__typename":"CheckRun","name":"macos","status":"IN_PROGRESS","conclusion":null}'
+tests_failed='{"__typename":"CheckRun","name":"tests","status":"COMPLETED","conclusion":"FAILURE"}'
+spaced_pending='{"__typename":"CheckRun","name":"build (ubuntu, 3.12)","status":"QUEUED","conclusion":null}'
+fixture ci_self "[$run_ok,$self_pending]"
+fixture ci_self_third "[$run_ok,$self_pending,$macos_pending]"
+fixture ci_self_failing "[$run_ok,$self_pending,$tests_failed]"
+fixture ci_self_failed "[$run_ok,$self_failed]"
+fixture ci_only_self "[$self_pending]"
+fixture ci_spaced "[$run_ok,$spaced_pending]"
+rr_ci() {
+  local fixture_name="$1"
+  shift
+  rr_env "$fixture_name" DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap "$@" -- \
+    --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+}
+rr_ci ci_self GITHUB_JOB=gate-job
+expect_status "12: only the current job pending passes" 0
+expect_text "12: ci row counts the ignored entry" "$out" "1 checks green, 1 ignored"
+rr_ci ci_self_third GITHUB_JOB=gate-job
+expect_status "12: a pending third-party check still fails" 1
+expect_text "12: names the third-party check" "$out" "1 pending: macos"
+rr_ci ci_self_failing GITHUB_JOB=gate-job
+expect_status "12: a failing third-party check still fails" 1
+expect_text "12: names the failing check" "$out" "1 failing: tests"
+rr_ci ci_self_failed GITHUB_JOB=gate-job
+expect_status "12: a completed failure on the ignored name still fails" 1
+expect_text "12: names the ignored failure" "$out" "1 failing: gate-job"
+rr_ci ci_self_failed DEV_LOOP_CI_IGNORE=gate-job
+expect_status "12: a completed failure on a listed name still fails" 1
+rr_ci ci_only_self GITHUB_JOB=gate-job
+expect_status "12: every check ignored fails" 1
+expect_text "12: says no other check ran" "$out" "every reported check is ignored"
+rr_ci ci_spaced DEV_LOOP_CI_IGNORE="x, build (ubuntu, 3.12)"
+expect_status "12: a comma-separated list cannot represent a name that contains a comma" 1
+rr_ci ci_spaced DEV_LOOP_CI_IGNORE="build (ubuntu), 3.12"
+expect_status "12: a name that only matches part of the check does not ignore it" 1
+# A trailing newline must be written with $'\n'; a command substitution
+# would strip it and leave a comma-separated string.
+ignore_nl="build (ubuntu, 3.12)"$'\n'
+rr_ci ci_spaced DEV_LOOP_CI_IGNORE="$ignore_nl"
+expect_status "12: a newline-separated name with a comma is ignored while pending" 0
+expect_text "12: ci row counts the comma-containing ignored name" "$out" "1 checks green, 1 ignored"
+ignore_nl2="x"$'\n'"build (ubuntu, 3.12)"
+rr_ci ci_spaced DEV_LOOP_CI_IGNORE="$ignore_nl2"
+expect_status "12: a newline-separated list of two names still matches" 0
+fixture ci_spaced_one "[$run_ok,{\"__typename\":\"CheckRun\",\"name\":\"build (ubuntu)\",\"status\":\"QUEUED\",\"conclusion\":null}]"
+rr_ci ci_spaced_one DEV_LOOP_CI_IGNORE="build (ubuntu)"
+expect_status "12: a listed name passes while pending" 0
+rr_ci ci_self GITHUB_JOB=other-job
+expect_status "12: a different job id does not hide the pending job" 1
+rr_ci ci_self DEV_LOOP_CI=2
+expect_status "12: a bad DEV_LOOP_CI value exits 2" 2
+rr_ci ci_self
+expect_status "12: no GITHUB_JOB and no ignore list exits 2" 2
+rr_ci ci_self DEV_LOOP_CI_IGNORE=
+expect_status "12: an empty ignore list exits 2" 2
+rr_ci ci_self DEV_LOOP_CI_IGNORE="a,,b"
+expect_status "12: an empty ignore name exits 2" 2
+rr_ci ci_self DEV_LOOP_CI_IGNORE="gate-*"
+expect_status "12: a wildcard ignore name exits 2" 2
+rr_ci ci_self DEV_LOOP_CI_IGNORE="a,b,c,d,e,f"
+expect_status "12: more than 5 ignore names exits 2" 2
+rr_ci ci_self DEV_LOOP_CI_IGNORE="a,b,c,d,gate-job"
+expect_status "12: exactly 5 ignore names is accepted" 0
+
+# 13. CI mode: pull request and head from the Actions environment, explicit checks.
+printf '{"pull_request":{"number":7,"head":{"sha":"%s"}}}\n' "$head_sha" >"$work_tmp/event.json"
+rm -f "$work_tmp/gh.argv"
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap GITHUB_JOB=gate-job \
+  GITHUB_EVENT_PATH="$work_tmp/event.json" GITHUB_REPOSITORY=acme/widgets -- \
+  --check review-ready --repo "$checkout"
+expect_status "13: pull request and head come from the event file" 0
+expect_text "13: gh asked for that pull request in that repository" "$(cat "$work_tmp/gh.argv")" "pr view 7 -R acme/widgets"
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap GITHUB_JOB=gate-job \
+  DEV_LOOP_PR=7 DEV_LOOP_EXPECT_HEAD="$short" -- --check review-ready --repo "$checkout"
+expect_status "13: DEV_LOOP_PR and DEV_LOOP_EXPECT_HEAD work in CI mode" 0
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap GITHUB_JOB=gate-job -- \
+  --check review-ready --repo "$checkout"
+expect_status "13: missing pull request and head in CI mode exits 2" 2
+expect_text "13: says what is missing" "$err" "needs the pull request number and head"
+printf '{"pull_request":{"number":7}}\n' >"$work_tmp/event-nohead.json"
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap GITHUB_JOB=gate-job \
+  GITHUB_EVENT_PATH="$work_tmp/event-nohead.json" -- --check review-ready --repo "$checkout"
+expect_status "13: an event file without a head exits 2" 2
+rr_env ci_self DEV_LOOP_CI=1 GITHUB_JOB=gate-job -- \
+  --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "13: CI mode without an explicit check list exits 2" 2
+expect_text "13: says the default list is specific" "$err" "specific to this repository"
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=" " GITHUB_JOB=gate-job -- \
+  --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "13: a blank check list in CI mode exits 2" 2
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap GITHUB_JOB=gate-job \
+  GITHUB_REPOSITORY=bad -- --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "13: a bad GITHUB_REPOSITORY exits 2" 2
+rr_env green DEV_LOOP_CI=0 -- --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "13: DEV_LOOP_CI=0 keeps the default checks" 0
+expect_text "13: default list ran" "$out" "md-links"
+rr_env green DEV_LOOP_CI=0 -- --check review-ready --repo "$checkout"
+expect_status "13: DEV_LOOP_CI=0 still needs --pr and --expect-head" 2
+rr_env green DEV_LOOP_CI=0 GITHUB_JOB=x DEV_LOOP_CI_IGNORE="*" -- \
+  --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "13: CI variables are ignored when CI mode is off" 0
+out="$("$BASH" "$gate" --check review-ready --help)"
+expect_text "13: help documents CI mode" "$out" "DEV_LOOP_CI=1"
+expect_text "13: help documents the ignore list" "$out" "DEV_LOOP_CI_IGNORE"
+expect_text "13: help documents caller rows" "$out" "DEV_LOOP_CALLER_CHECKS"
+expect_text "13: help says the default list is repository specific" "$out" "specific to this repository"
+
+# 14. Caller rows (both modes): recorded on PASS only, validated first.
+tab="$(printf '\t')"
+caller="$work_tmp/caller.tsv"
+printf '# local checks\nlocal-lint%sPASS%sno findings\n\nunit%sSKIP%sno tests changed\n' "$tab" "$tab" "$tab" "$tab" >"$caller"
+rr_env green DEV_LOOP_CALLER_CHECKS="$caller" -- \
+  --check review-ready --repo "$checkout" --pr 7 --expect-head "$short" --evidence-out "$evidence"
+expect_status "14: caller rows pass" 0
+expect_text "14: caller row is shown" "$out" "caller:local-lint"
+if grep -Eq '^RR +caller:local-lint +PASS +no findings$' "$evidence"; then ok "14: evidence has the caller PASS row"; else bad "14: evidence has the caller PASS row" "missing"; fi
+if grep -Eq '^RR +caller:unit +SKIP +no tests changed$' "$evidence"; then ok "14: evidence has the caller SKIP row"; else bad "14: evidence has the caller SKIP row" "missing"; fi
+rows_before="$(printf '%s\n' "$out" | grep -c '^RR   head ')"
+if [ "$rows_before" = 1 ]; then ok "14: kit rows are not repeated"; else bad "14: kit rows are not repeated" "$rows_before"; fi
+printf 'head%sFAIL%scaller says no\n' "$tab" "$tab" >"$work_tmp/caller-shadow.tsv"
+rr_env green DEV_LOOP_CALLER_CHECKS="$work_tmp/caller-shadow.tsv" -- \
+  --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "14: a FAIL caller row fails the check" 1
+expect_text "14: the caller row is namespaced" "$out" "caller:head"
+if printf '%s\n' "$out" | grep -Eq '^RR +head +PASS'; then ok "14: the kit head row still passes"; else bad "14: the kit head row still passes" "$out"; fi
+rm -f "$evidence"
+rr_env green DEV_LOOP_CALLER_CHECKS="$work_tmp/caller-shadow.tsv" -- \
+  --check review-ready --repo "$checkout" --pr 7 --expect-head "$short" --evidence-out "$evidence"
+if [ -e "$evidence" ]; then bad "14: no evidence with a FAIL caller row" "file exists"; else ok "14: no evidence with a FAIL caller row"; fi
+bad_caller() {
+  # bad_caller <name> <file>
+  rm -f "$evidence" "$work_tmp/gh.argv"
+  rr_env green DEV_LOOP_CALLER_CHECKS="$2" -- \
+    --check review-ready --repo "$checkout" --pr 7 --expect-head "$short" --evidence-out "$evidence"
+  expect_status "14: $1 exits 2" 2
+  if [ -e "$evidence" ]; then bad "14: $1 writes nothing" "evidence exists"; else ok "14: $1 writes nothing"; fi
+  if [ -e "$work_tmp/gh.argv" ]; then bad "14: $1 stops before gh" "gh was called"; else ok "14: $1 stops before gh"; fi
+}
+bad_caller "a missing file" "$work_tmp/no-such.tsv"
+bad_caller "a directory" "$work_tmp"
+ln -s "$caller" "$work_tmp/caller-link.tsv"
+bad_caller "a symlink" "$work_tmp/caller-link.tsv"
+printf 'only-two%sPASS\n' "$tab" >"$work_tmp/c1.tsv"
+bad_caller "a row with two fields" "$work_tmp/c1.tsv"
+printf 'a%sPASS%sok%sextra\n' "$tab" "$tab" "$tab" >"$work_tmp/c1b.tsv"
+bad_caller "a row with a tab in the reason" "$work_tmp/c1b.tsv"
+printf 'bad id%sPASS%sok\n' "$tab" "$tab" >"$work_tmp/c2.tsv"
+bad_caller "an id with a space" "$work_tmp/c2.tsv"
+printf 'a%sPASS%sok\na%sSKIP%sagain\n' "$tab" "$tab" "$tab" "$tab" >"$work_tmp/c3.tsv"
+bad_caller "a repeated id" "$work_tmp/c3.tsv"
+printf 'a%smaybe%sok\n' "$tab" "$tab" >"$work_tmp/c4.tsv"
+bad_caller "an unknown status" "$work_tmp/c4.tsv"
+printf 'a%sPASS%s\n' "$tab" "$tab" >"$work_tmp/c5.tsv"
+bad_caller "an empty reason" "$work_tmp/c5.tsv"
+printf 'a%sPASS%s%s\n' "$tab" "$tab" "$(awk 'BEGIN { for (i = 0; i < 121; i++) printf "x" }')" >"$work_tmp/c6.tsv"
+bad_caller "a 121 character reason" "$work_tmp/c6.tsv"
+# shellcheck disable=SC2016
+printf 'a%sPASS%shas `tick`\n' "$tab" "$tab" >"$work_tmp/c7.tsv"
+bad_caller "a backtick in the reason" "$work_tmp/c7.tsv"
+awk -v t="$tab" 'BEGIN { for (i = 0; i < 21; i++) printf "c%d%sPASS%sok\n", i, t, t }' >"$work_tmp/c8.tsv"
+bad_caller "21 rows" "$work_tmp/c8.tsv"
+awk 'BEGIN { for (i = 0; i < 9000; i++) print "#" }' >"$work_tmp/c9.tsv"
+bad_caller "a file over 8192 bytes" "$work_tmp/c9.tsv"
+printf 'a%sPASS%sbell\a\n' "$tab" "$tab" >"$work_tmp/c10.tsv"
+bad_caller "a control character in the reason" "$work_tmp/c10.tsv"
+rr_env ci_self DEV_LOOP_CI=1 DEV_LOOP_REVIEW_READY_CHECKS=line-cap GITHUB_JOB=gate-job \
+  DEV_LOOP_CALLER_CHECKS="$caller" -- --check review-ready --repo "$checkout" --pr 7 --expect-head "$short"
+expect_status "14: caller rows also work in CI mode" 0
 
 printf 'review-ready tests: %s passed, %s failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
