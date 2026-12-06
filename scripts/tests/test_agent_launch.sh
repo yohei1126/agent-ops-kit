@@ -880,6 +880,106 @@ err="$(cat "$err_file")"
 expect_status "16: example config validates through agent-launch" 0
 expect_out "16: example validation reports VALID=1" "VALID=1"
 
+printf '== event emission ==\n'
+
+mkdir -p "$kit/templates"
+cp "$repo_root/scripts/lib/event-emit.sh" "$kit/scripts/lib/event-emit.sh"
+cp "$repo_root/scripts/event-record.sh" "$kit/scripts/event-record.sh"
+cp "$repo_root/templates/event-record.schema.json" "$kit/templates/event-record.schema.json"
+
+emit_sink="$work_tmp/emit-agent-launch.ndjson"
+emit_fail_exec="$work_tmp/emit-fail.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$emit_fail_exec"
+chmod +x "$emit_fail_exec"
+emit_unwritable="$work_tmp/emit-unwritable"
+mkdir -p "$emit_unwritable/agent-ops-kit/events.spool.ndjson"
+
+TEST_CONFIG="$valid_config"
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane botonly --as bot -- repo brief 2>"$work_tmp/err-emit-off")"
+status=$?
+err="$(cat "$work_tmp/err-emit-off")"
+expect_status "26: emission off by default exits 0" 0
+if [ ! -e "$emit_sink" ]; then
+  ok "26: emission off writes no event file"
+else
+  bad "26: emission off writes no event file" "event file created"
+fi
+
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane botonly --as bot --dry-run -- repo brief 2>"$work_tmp/err-emit-dry")"
+status=$?
+expect_status "26: dry-run with emission on exits 0" 0
+if [ ! -e "$emit_sink" ]; then
+  ok "26: dry-run writes no event"
+else
+  bad "26: dry-run writes no event" "event file created"
+fi
+
+TEST_CONFIG="$handoff_config"
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane handoff --as maintainer -- --title Task 2>"$work_tmp/err-emit-handoff")"
+status=$?
+expect_status "26: issue hand-off with emission on exits 0" 0
+if [ ! -e "$emit_sink" ]; then
+  ok "26: issue hand-off writes no job.started event"
+else
+  bad "26: issue hand-off writes no job.started event" "event file created"
+fi
+
+TEST_CONFIG="$valid_config"
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane botonly --as bot -- repo brief 2>"$work_tmp/err-emit-on")"
+status=$?
+err="$(cat "$work_tmp/err-emit-on")"
+expect_status "26: launch with emission on exits 0" 0
+if [ -f "$emit_sink" ] && [ "$(wc -l <"$emit_sink" | tr -d ' ')" -eq 1 ]; then
+  ok "26: launch with emission on writes 1 event"
+else
+  bad "26: launch with emission on writes 1 event" "missing or wrong line count"
+fi
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$emit_sink" >/dev/null 2>&1; then
+  ok "26: emitted agent-launch event passes validate"
+else
+  bad "26: emitted agent-launch event passes validate" "validation failed"
+fi
+if [ "$(jq -r '[.kind,.actor,.lane,.agent,.model] | join("|")' "$emit_sink")" = "job.started|bot|botonly|bot-agent|bot-model" ]; then
+  ok "26: emitted event carries actor, lane, agent, and model"
+else
+  bad "26: emitted event carries actor, lane, agent, and model" "$(cat "$emit_sink")"
+fi
+
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  STUB_ADAPTER_EXIT=7 EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$emit_fail_exec" \
+  XDG_STATE_HOME="$emit_unwritable" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane botonly --as bot -- repo brief 2>"$work_tmp/err-emit-fail")"
+status=$?
+err="$(cat "$work_tmp/err-emit-fail")"
+expect_status "26: failing sink never changes adapter exit code (7)" 7
+
+nojq_path="$work_tmp/tool-nojq"
+mkdir -p "$nojq_path"
+for t in "$tool_bin"/*; do
+  [ "$(basename "$t")" = "jq" ] && continue
+  ln -s "$t" "$nojq_path/$(basename "$t")"
+done
+rc_nojq_off=0
+AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$fake_bin:$nojq_path" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane botonly --as bot -- repo brief >/dev/null 2>&1 || rc_nojq_off=$?
+rc_nojq_on=0
+AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$fake_bin:$nojq_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane botonly --as bot -- repo brief >/dev/null 2>&1 || rc_nojq_on=$?
+if [ "$rc_nojq_off" -eq "$rc_nojq_on" ]; then
+  ok "26: missing jq produces identical exit code ($rc_nojq_on) with emit on or off"
+else
+  bad "26: missing jq produces identical exit code" "off=$rc_nojq_off on=$rc_nojq_on"
+fi
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
   exit 1

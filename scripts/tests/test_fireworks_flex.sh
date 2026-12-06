@@ -239,5 +239,51 @@ printf 'stale\n' > "$out"
 "$work/scripts-broken/ff.sh" --prompt-file "$work/prompt.txt" --out "$out" >"$work/so2" 2>"$work/se2"; rc=$?
 [ "$rc" = 3 ] && [ ! -e "$MOCK_DIR/calls" ] && [ ! -e "$out" ] && grep -q 'could not read the secret patterns' "$work/se2"; check "a failing evaluator with a partial list refuses the run" "$?"
 
+printf '== event emission ==\n'
+ff_sink="$work/ff-events.ndjson"
+ff_fail_exec="$work/ff-fail-sink.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$ff_fail_exec"
+chmod +x "$ff_fail_exec"
+ff_unwritable="$work/ff-unwritable"
+mkdir -p "$ff_unwritable/agent-ops-kit/events.spool.ndjson"
+
+body '{"choices":[{"message":{"content":"Findings: 0 blocker.\nVerdict: PASS"},"finish_reason":"stop"}],"usage":{"prompt_tokens":150,"completion_tokens":25}}'
+EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ ! -e "$ff_sink" ]; check "emission off writes no sink file" "$?"
+
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out" --dry-run
+[ "$rc" = 0 ] && [ ! -e "$ff_sink" ]; check "dry-run with emit=1 writes no sink file" "$?"
+
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ -f "$ff_sink" ] && [ "$(wc -l < "$ff_sink" | tr -d ' ')" = 2 ]; check "emit=1 writes 2 event lines on success" "$?"
+/bin/bash "$repo_root/scripts/event-record.sh" validate "$ff_sink" >/dev/null 2>&1; check "fireworks-flex events validate cleanly" "$?"
+[ "$(jq -rs '.[0].kind + "," + .[1].kind + "," + .[1].outcome + "," + (.[1].usage.input_tokens|tostring) + "," + (.[1].usage.output_tokens|tostring)' "$ff_sink")" = "job.started,job.finished,ok,150,25" ]; check "fireworks-flex records start, finish, outcome, and tokens" "$?"
+case "$(cat "$ff_sink")" in *"$KEY"*|*"Review this change"*|*"Findings: 0"*) bad "never records prompt, answer, or key" "leaked" ;; *) ok "never records prompt, answer, or key" ;; esac
+
+rm -f "$ff_sink"
+body '{"choices":[{"message":{"content":"truncated"},"finish_reason":"length"}],"usage":{"prompt_tokens":40,"completion_tokens":8192}}'
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 1 ] && [ "$(jq -rs '.[0].kind + "," + .[1].kind + "," + .[1].outcome + "," + .[1].reason' "$ff_sink")" = "job.started,job.stopped,failed,budget-limit" ]; check "length failure emits job.stopped with budget-limit and keeps exit 1" "$?"
+/bin/bash "$repo_root/scripts/event-record.sh" validate "$ff_sink" >/dev/null 2>&1; check "length failure events validate cleanly" "$?"
+
+rm -f "$ff_sink"
+body '{"error":{"message":"rate limited"}}'
+MOCK_CODE=429 EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ] && [ "$(jq -rs '.[0].kind + "," + .[1].kind + "," + .[1].outcome + "," + .[1].reason' "$ff_sink")" = "job.started,job.stopped,failed,rate-limit" ]; check "HTTP 429 emits job.stopped with rate-limit and keeps exit 3" "$?"
+
+body "$ok_body"
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$ff_fail_exec" XDG_STATE_HOME="$ff_unwritable" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ]; check "failing sink preserves exit 0" "$?"
+
+ff_nojq_bin="$work/nojq-bin"
+mkdir -p "$ff_nojq_bin"
+for cmd in bash sh cat rm mkdir dirname tr grep wc cp mv curl head cut; do
+  p="$(command -v "$cmd" 2>/dev/null || true)"
+  [ -n "$p" ] && ln -sf "$p" "$ff_nojq_bin/$cmd"
+done
+PATH="$ff_nojq_bin" "$ff" --prompt-file "$work/prompt.txt" --out "$out" >/dev/null 2>&1; rc_nojq_off=$?
+PATH="$ff_nojq_bin" EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" "$ff" --prompt-file "$work/prompt.txt" --out "$out" >/dev/null 2>&1; rc_nojq_on=$?
+[ "$rc_nojq_off" = "$rc_nojq_on" ]; check "missing jq preserves exit code ($rc_nojq_on) with emit on or off" "$?"
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

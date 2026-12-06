@@ -693,6 +693,77 @@ for check_name in body record pr; do
   unset POLICY_RULES
 done
 
+printf '== event emission ==\n'
+prc_sink="$work_tmp/prc-events.ndjson"
+prc_fail_exec="$work_tmp/prc-fail-sink.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$prc_fail_exec"
+chmod +x "$prc_fail_exec"
+prc_unwritable="$work_tmp/prc-unwritable"
+mkdir -p "$prc_unwritable/agent-ops-kit/events.spool.ndjson"
+
+reset_run
+printf 'Model: Example 1 (example/model-1) (Example / Agent)\nmodel-check-head: 0123456789abcdef\nReviewed the change.\n' > "$run/COMMENT.md"
+EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: emission off exits 0" 0
+if [ ! -e "$prc_sink" ]; then ok "26: emission off writes no sink file"; else bad "26: emission off writes no sink file" "sink created"; fi
+
+reset_run
+printf 'Model: Example 1 (example/model-1) (Example / Agent)\nmodel-check-head: 0123456789abcdef\nReviewed the change.\n' > "$run/COMMENT.md"
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: emission on exits 0" 0
+expect_out_has "26: emission on still prints comment URL" "https://github.example/pr/1#comment-1"
+if [ -f "$prc_sink" ] && [ "$(wc -l < "$prc_sink" | tr -d ' ')" -eq 1 ]; then
+  ok "26: emission on wrote 1 event line"
+else
+  bad "26: emission on wrote 1 event line" "missing or wrong line count"
+fi
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$prc_sink" >/dev/null 2>&1; then
+  ok "26: emitted model_check.posted passes validate"
+else
+  bad "26: emitted model_check.posted passes validate" "validation failed"
+fi
+if [ "$(jq -r '[.kind,.repo,(.pr|tostring),.head,.model] | join("|")' "$prc_sink")" = "model_check.posted|yohei1126/example-repo|7|0123456789abcdef|example/model-1" ]; then
+  ok "26: emitted event carries repo, pr, head, and model"
+else
+  bad "26: emitted event carries repo, pr, head, and model" "$(cat "$prc_sink")"
+fi
+
+# Refused or failed posts emit nothing.
+rm -f "$prc_sink"
+reset_run
+good_body
+PRC_IS_DRAFT=false
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: non-draft refusal with emit=1 exits 1" 1
+if [ ! -e "$prc_sink" ]; then ok "26: refused post emits nothing"; else bad "26: refused post emits nothing" "sink created"; fi
+
+reset_run
+good_body
+PRC_FAIL_COMMENT=1
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: failed post with emit=1 exits 3" 3
+if [ ! -e "$prc_sink" ]; then ok "26: failed post emits nothing"; else bad "26: failed post emits nothing" "sink created"; fi
+
+# Failing sink preserves exit 0.
+reset_run
+good_body
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$prc_fail_exec" XDG_STATE_HOME="$prc_unwritable" \
+  run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: failing sink preserves exit 0" 0
+expect_out_has "26: failing sink still prints comment URL" "https://github.example/pr/1#comment-1"
+
+# Missing jq preserves exit 0.
+reset_run
+good_body
+prc_nojq="$work_tmp/prc-nojq"
+make_tool_path "$prc_nojq" bash sh cat wc grep tr mktemp rm mkdir rmdir dirname date uname hostname env
+cp "$fake_bin/gh" "$prc_nojq/gh"
+check_path="$prc_nojq"
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: missing jq preserves exit 0" 0
+expect_out_has "26: missing jq still prints comment URL" "https://github.example/pr/1#comment-1"
+check_path="$fake_bin:$PATH"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
   exit 1

@@ -215,6 +215,36 @@ else
   bad "plain path file sink received record" "missing line in $plain_sink"
 fi
 
+hyphen_dir="$work_tmp/hyphen-sink-dir"
+mkdir -p "$hyphen_dir"
+out="$(cd "$hyphen_dir" && EVENT_STREAM_SINK="-hyphen.ndjson" /bin/bash "$record_script" append \
+  --id "evt-hyphen-1" --ts "2026-03-01T12:05:10Z" \
+  --kind job.started --actor runner --host host-1 2>"$err_file")"
+status=$?
+err="$(cat "$err_file")"
+expect_status "hyphen-prefixed file sink exits 0" 0
+if [ -z "$err" ]; then
+  ok "hyphen-prefixed file sink prints no dirname/mkdir errors"
+else
+  bad "hyphen-prefixed file sink prints no dirname/mkdir errors" "stderr: $err"
+fi
+if [ -f "$hyphen_dir/-hyphen.ndjson" ] && grep -Fq '"evt-hyphen-1"' "$hyphen_dir/-hyphen.ndjson"; then
+  ok "hyphen-prefixed file sink received record"
+else
+  bad "hyphen-prefixed file sink received record" "missing record"
+fi
+out="$(cd "$hyphen_dir" && EVENT_STREAM_SINK="file:-hyphen-sub/events.ndjson" /bin/bash "$record_script" append \
+  --id "evt-hyphen-2" --ts "2026-03-01T12:05:11Z" \
+  --kind job.started --actor runner --host host-1 2>"$err_file")"
+status=$?
+err="$(cat "$err_file")"
+expect_status "hyphen-prefixed subdir file sink exits 0" 0
+if [ -f "$hyphen_dir/-hyphen-sub/events.ndjson" ] && grep -Fq '"evt-hyphen-2"' "$hyphen_dir/-hyphen-sub/events.ndjson"; then
+  ok "hyphen-prefixed subdir file sink received record"
+else
+  bad "hyphen-prefixed subdir file sink received record" "missing record"
+fi
+
 exec_out="$work_tmp/exec-received.ndjson"
 exec_ok="$work_tmp/exec_ok.sh"
 cat > "$exec_ok" <<EOF

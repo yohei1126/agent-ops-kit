@@ -700,5 +700,93 @@ case "$url" in
 esac
 
 append_record posted "$url"
+if [ "${EVENT_STREAM_EMIT:-}" = "1" ]; then
+  emit_lib="$(cd "$(dirname "$0")" && pwd)/lib/event-emit.sh"
+  if [ -r "$emit_lib" ]; then
+    # shellcheck source-path=SCRIPTDIR
+    # shellcheck source=lib/event-emit.sh
+    . "$emit_lib"
+    emit_first_line=""
+    IFS= read -r emit_first_line < "$post_body" || true
+    emit_first_line="${emit_first_line%$'\r'}"
+    emit_raw_model="${emit_first_line#Model: }"
+    emit_raw_model="${emit_raw_model#"${emit_raw_model%%[![:space:]]*}"}"
+    emit_raw_model="${emit_raw_model%"${emit_raw_model##*[![:space:]]}"}"
+    emit_model=""
+    case "$emit_raw_model" in
+      '') ;;
+      *[!A-Za-z0-9._:/-]*)
+        emit_rest="$emit_raw_model"
+        while [ -n "$emit_rest" ]; do
+          case "$emit_rest" in
+            *'('*')'*)
+              emit_cand="${emit_rest#*(}"
+              emit_rest="${emit_cand#*)}"
+              emit_cand="${emit_cand%%)*}"
+              emit_cand="${emit_cand#\`}"
+              emit_cand="${emit_cand%\`}"
+              if [ -n "$emit_cand" ]; then
+                case "$emit_cand" in
+                  *[!A-Za-z0-9._:/-]*) ;;
+                  *) emit_model="$emit_cand"; break ;;
+                esac
+              fi
+              ;;
+            *) break ;;
+          esac
+        done
+        if [ -z "$emit_model" ]; then
+          emit_first_tok="${emit_raw_model%%[[:space:]]*}"
+          emit_first_tok="${emit_first_tok#\`}"
+          emit_first_tok="${emit_first_tok%\`}"
+          if [ -n "$emit_first_tok" ]; then
+            case "$emit_first_tok" in
+              *[!A-Za-z0-9._:/-]*) ;;
+              *) emit_model="$emit_first_tok" ;;
+            esac
+          fi
+        fi
+        if [ -z "$emit_model" ]; then
+          emit_model="$(printf '%s' "$emit_raw_model" | LC_ALL=C tr ' ' '-' | LC_ALL=C tr -cd 'A-Za-z0-9._:/-' || true)"
+        fi
+        ;;
+      *)
+        emit_model="$emit_raw_model"
+        ;;
+    esac
+    if [ -n "$emit_model" ]; then
+      emit_model="${emit_model:0:128}"
+    fi
+
+    emit_head=""
+    while IFS= read -r emit_body_line || [ -n "$emit_body_line" ]; do
+      emit_body_line="${emit_body_line%$'\r'}"
+      case "$emit_body_line" in
+        'model-check-head: '*) emit_cand_head="${emit_body_line#model-check-head: }" ;;
+        'gemini-batch-head: '*) emit_cand_head="${emit_body_line#gemini-batch-head: }" ;;
+        *) continue ;;
+      esac
+      emit_cand_head="${emit_cand_head#"${emit_cand_head%%[![:space:]]*}"}"
+      emit_cand_head="${emit_cand_head%"${emit_cand_head##*[![:space:]]}"}"
+      if [ "${#emit_cand_head}" -ge 7 ] && [ "${#emit_cand_head}" -le 40 ]; then
+        case "$emit_cand_head" in
+          *[!0-9a-fA-F]*) ;;
+          *) emit_head="$emit_cand_head"; break ;;
+        esac
+      fi
+    done < "$post_body"
+
+    emit_args=(--actor post-review-comment --repo "$repo" --pr "$pr")
+    if [ -n "$emit_head" ]; then
+      emit_args[${#emit_args[@]}]="--head"
+      emit_args[${#emit_args[@]}]="$emit_head"
+    fi
+    if [ -n "$emit_model" ]; then
+      emit_args[${#emit_args[@]}]="--model"
+      emit_args[${#emit_args[@]}]="$emit_model"
+    fi
+    event_emit model_check.posted "${emit_args[@]}"
+  fi
+fi
 printf '%s\n' "$url"
 exit 0

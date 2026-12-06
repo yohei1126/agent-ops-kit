@@ -411,6 +411,84 @@ else
   bad "9: the exec drops COMMAND_CODE_API_KEY from the adapter environment" "the exec line does not use env -u"
 fi
 
+printf '== event emission ==\n'
+cc_sink="$work_tmp/cc-events.ndjson"
+cc_fail_exec="$work_tmp/cc-fail-sink.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' >"$cc_fail_exec"
+chmod +x "$cc_fail_exec"
+cc_unwritable="$work_tmp/cc-unwritable"
+mkdir -p "$cc_unwritable/agent-ops-kit/events.spool.ndjson"
+
+run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_SINK="$cc_sink" "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
+expect_status "10: wrapper off exits 0" 0
+if [ ! -e "$cc_sink" ]; then
+  ok "10: wrapper off writes no sink file"
+else
+  bad "10: wrapper off writes no sink file" "sink file created"
+fi
+
+run_bounded 15 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$cc_sink" "$wrapper" --check
+expect_status "10: --check with emit=1 exits 0" 0
+if [ ! -e "$cc_sink" ]; then
+  ok "10: --check writes no sink file"
+else
+  bad "10: --check writes no sink file" "sink file created"
+fi
+
+run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$cc_sink" \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
+expect_status "10: wrapper on exits 0" 0
+if [ -f "$cc_sink" ] && [ "$(wc -l <"$cc_sink" | tr -d ' ')" -eq 2 ]; then
+  ok "10: wrapper on wrote 2 lines"
+else
+  bad "10: wrapper on wrote 2 lines" "missing or wrong line count"
+fi
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$cc_sink" >/dev/null 2>&1; then
+  ok "10: wrapper emitted events pass validate"
+else
+  bad "10: wrapper emitted events pass validate" "validation failed"
+fi
+expect_eq "10: wrapper emits job.started and job.finished" "job.started,job.finished" \
+  "$(jq -rs 'map(.kind) | join(",")' "$cc_sink")"
+expect_eq "10: wrapper job.finished has outcome=ok" "ok" \
+  "$(jq -rs '.[1].outcome' "$cc_sink")"
+expect_no_text "10: wrapper never records API key in events" "$(cat "$cc_sink")" "$secret"
+
+# Failing adapter run emits job.stopped with outcome=failed and preserves exit 1.
+rm -f "$cc_sink"
+printf 'not valid json\n' >"$ctl/run-out"
+run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$cc_sink" \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$work_tmp/review-fail.md"
+expect_status "10: adapter failure with emit=1 still exits 1" 1
+expect_eq "10: adapter failure emits job.started and job.stopped" "job.started,job.stopped" \
+  "$(jq -rs 'map(.kind) | join(",")' "$cc_sink")"
+expect_eq "10: adapter failure sets outcome=failed" "failed" \
+  "$(jq -rs '.[1].outcome' "$cc_sink")"
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$cc_sink" >/dev/null 2>&1; then
+  ok "10: adapter failure events pass validate"
+else
+  bad "10: adapter failure events pass validate" "validation failed"
+fi
+
+# Failing sink preserves exit 0 and exit 1.
+{
+  jq -cn --arg m "$pinned" '{type: "event", event: {type: "model_request_start", model: $m}}'
+  jq -cn --rawfile t "$review_text" '{type: "result", finalText: $t}'
+} >"$ctl/run-out"
+run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$cc_fail_exec" XDG_STATE_HOME="$cc_unwritable" \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
+expect_status "10: failing sink preserves exit 0" 0
+
+# Missing jq preserves exit 127.
+run_bounded 15 env PATH="$nojq_bin" GOAT_CMD="$stub" EVENT_STREAM_EMIT=1 \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
+expect_status "10: missing jq with emit=1 preserves exit 127" 127
+
 printf 'commandcode wrapper tests: %s passed, %s failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
   exit 1

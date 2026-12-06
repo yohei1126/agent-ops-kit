@@ -32,6 +32,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 config_lib="$script_dir/lib/agent-config.sh"
 policy_lib="$script_dir/lib/policy-eval.sh"
+emit_lib="$script_dir/lib/event-emit.sh"
 adapters_root="$script_dir/agents"
 
 # One flag table drives both help text and value requirements.
@@ -557,6 +558,14 @@ if [ "$dry_run" = 1 ]; then
   printf '%q ' "${command_args[@]}"
   printf '\n'
   exit 0
+fi
+
+if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$emit_lib" ]; then
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=lib/event-emit.sh
+  . "$emit_lib"
+  event_emit job.started --actor "$as_caller" --lane "$lane" \
+    --agent "$selected_agent" --model "$model"
 fi
 
 exec "${command_args[@]}"
