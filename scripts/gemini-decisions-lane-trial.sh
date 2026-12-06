@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
 # Evaluate Gemini Decisions API (gemini-decision-1) for kit lane selection
-# against a sample of real past lane decisions.
+# against a sample of real past lane decisions, or summarize committed results.
 #
 # Usage:
 #   scripts/gemini-decisions-lane-trial.sh [--samples <jsonl>] [--out <jsonl>]
 #       [--threshold <0.0-1.0>] [--max-calls <1-60>] [--mock <dir>]
+#   scripts/gemini-decisions-lane-trial.sh --summarize <results.jsonl>
+#       [--threshold <0.0-1.0>] [--holdout-from <n>] [--recommend-adoption]
 #   scripts/gemini-decisions-lane-trial.sh --help
 #
 # Exit codes:
-#   0  Trial completed and summary printed
-#   1  API or parse failure
-#   2  Usage, configuration, or cap error (e.g. missing GEMINI_API_KEY, max-calls > 60)
+#   0  Trial or summary completed
+#   1  API, parse, or adoption-recommendation failure
+#   2  Usage, configuration, or cap error
 set -euo pipefail
+
+# Default confidence threshold. Below this, ask the maintainer.
+DEFAULT_THRESHOLD="0.70"
+# Lanes with fewer than this many samples are reported as unmeasured.
+MIN_SAMPLES="5"
+# Public unit price for gemini-decision-1 input tokens, USD per 1M tokens.
+# Output tokens are billed at $0. Source: https://aistudio.google.com/docs/pricing
+INPUT_PRICE_USD_PER_MILLION="0.10"
+MAX_CALLS_LIMIT="60"
 
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 default_samples="$script_dir/tests/fixtures/gemini-decisions-lane/samples.jsonl"
@@ -19,34 +30,48 @@ default_endpoint="https://generativelanguage.googleapis.com/v1beta/decisions"
 
 samples_path="$default_samples"
 out_path=""
-threshold="0.70"
+threshold="$DEFAULT_THRESHOLD"
 max_calls="30"
 mock_dir=""
 endpoint="$default_endpoint"
+summarize_path=""
+holdout_from=""
+recommend_adoption=0
 
 usage() {
-  cat <<'EOF'
+  cat <<EOF
 Usage:
   scripts/gemini-decisions-lane-trial.sh [options]
+  scripts/gemini-decisions-lane-trial.sh --summarize <results.jsonl> [options]
   scripts/gemini-decisions-lane-trial.sh --help
 
 Options:
-  --samples <path>     JSONL file of past lane decisions (default: scripts/tests/fixtures/gemini-decisions-lane/samples.jsonl)
-  --out <path>         Optional JSONL path to write per-sample decision results
-  --threshold <float>  Confidence threshold below which the maintainer is asked (default: 0.70)
-  --max-calls <int>    Maximum API calls allowed in this run, 1..60 (default: 30)
-  --mock <dir>         Read mocked Decisions API responses from <dir>/<id>.json (no network)
-  --endpoint <url>     Decisions API endpoint (default: https://generativelanguage.googleapis.com/v1beta/decisions)
-  --help               Show this help
+  --samples <path>        JSONL file of past lane decisions (default: scripts/tests/fixtures/gemini-decisions-lane/samples.jsonl)
+  --out <path>            Optional JSONL path to write per-sample decision results
+  --threshold <float>     Confidence threshold 0..1 below which the maintainer is asked (default: ${DEFAULT_THRESHOLD})
+  --max-calls <int>       Maximum API calls allowed in this run, 1..${MAX_CALLS_LIMIT} (default: 30)
+  --mock <dir>            Read mocked Decisions API responses from <dir>/<id>.json (no network)
+  --endpoint <url>        Decisions API endpoint (default: ${default_endpoint})
+  --summarize <path>      Print a JSON summary from a results JSONL file (no network)
+  --holdout-from <n>      Summarize only samples with GitHub issue or pull number greater than n
+  --recommend-adoption    Exit 1 if any lane is unmeasured (fewer than ${MIN_SAMPLES} samples) or the threshold was chosen in-sample
+  --help                  Show this help
 
 Environment:
-  GEMINI_API_KEY       Required unless --mock is provided. Never printed or written.
+  GEMINI_API_KEY          Required unless --mock or --summarize is provided. Never printed or written.
 
 Exit codes:
   0  Completed
-  1  API or response parse failure
+  1  API, parse, or adoption-recommendation failure
   2  Usage, configuration, or call-cap error
 EOF
+}
+
+need_value() {
+  if [ "$#" -lt 2 ]; then
+    printf 'gemini-decisions-lane-trial: %s requires a value\n' "$1" >&2
+    exit 2
+  fi
 }
 
 while [ "$#" -gt 0 ]; do
@@ -56,34 +81,48 @@ while [ "$#" -gt 0 ]; do
       exit 0
       ;;
     --samples)
-      [ "$#" -ge 2 ] || { printf 'gemini-decisions-lane-trial: --samples requires a value\n' >&2; exit 2; }
+      need_value "$@"
       samples_path="$2"
       shift 2
       ;;
     --out)
-      [ "$#" -ge 2 ] || { printf 'gemini-decisions-lane-trial: --out requires a value\n' >&2; exit 2; }
+      need_value "$@"
       out_path="$2"
       shift 2
       ;;
     --threshold)
-      [ "$#" -ge 2 ] || { printf 'gemini-decisions-lane-trial: --threshold requires a value\n' >&2; exit 2; }
+      need_value "$@"
       threshold="$2"
       shift 2
       ;;
     --max-calls)
-      [ "$#" -ge 2 ] || { printf 'gemini-decisions-lane-trial: --max-calls requires a value\n' >&2; exit 2; }
+      need_value "$@"
       max_calls="$2"
       shift 2
       ;;
     --mock)
-      [ "$#" -ge 2 ] || { printf 'gemini-decisions-lane-trial: --mock requires a value\n' >&2; exit 2; }
+      need_value "$@"
       mock_dir="$2"
       shift 2
       ;;
     --endpoint)
-      [ "$#" -ge 2 ] || { printf 'gemini-decisions-lane-trial: --endpoint requires a value\n' >&2; exit 2; }
+      need_value "$@"
       endpoint="$2"
       shift 2
+      ;;
+    --summarize)
+      need_value "$@"
+      summarize_path="$2"
+      shift 2
+      ;;
+    --holdout-from)
+      need_value "$@"
+      holdout_from="$2"
+      shift 2
+      ;;
+    --recommend-adoption)
+      recommend_adoption=1
+      shift
       ;;
     *)
       printf 'gemini-decisions-lane-trial: unknown option: %s\n' "$1" >&2
@@ -92,6 +131,236 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# Returns 0 when $1 is a finite number in [0, 1].
+threshold_ok() {
+  python3 -c '
+import math
+import sys
+raw = sys.argv[1].strip()
+try:
+    value = float(raw)
+except ValueError:
+    sys.exit(1)
+if not math.isfinite(value) or value < 0.0 or value > 1.0:
+    sys.exit(1)
+' "$1"
+}
+
+if ! command -v python3 >/dev/null 2>&1; then
+  printf 'gemini-decisions-lane-trial: missing required command: python3\n' >&2
+  exit 2
+fi
+
+if ! threshold_ok "$threshold"; then
+  printf 'gemini-decisions-lane-trial: --threshold must be a number between 0 and 1 (got %s)\n' "$threshold" >&2
+  exit 2
+fi
+
+if [ -n "$holdout_from" ]; then
+  case "$holdout_from" in
+    ''|*[!0-9]*)
+      printf 'gemini-decisions-lane-trial: --holdout-from must be a positive integer (got %s)\n' "$holdout_from" >&2
+      exit 2
+      ;;
+  esac
+  if [ "$holdout_from" -lt 1 ]; then
+    printf 'gemini-decisions-lane-trial: --holdout-from must be a positive integer (got %s)\n' "$holdout_from" >&2
+    exit 2
+  fi
+fi
+
+print_summary() {
+  results_path="$1"
+  python3 - "$results_path" "$threshold" "$MIN_SAMPLES" "$INPUT_PRICE_USD_PER_MILLION" "$holdout_from" "$recommend_adoption" <<'PY'
+import json
+import math
+import re
+import sys
+
+results_path = sys.argv[1]
+threshold = float(sys.argv[2])
+min_samples = int(sys.argv[3])
+price = float(sys.argv[4])
+holdout_raw = sys.argv[5]
+recommend_adoption = sys.argv[6] == "1"
+
+def sample_number(row):
+    match = re.search(r"(\d+)$", str(row.get("id", "")))
+    if match:
+        return int(match.group(1))
+    match = re.search(r"#(\d+)", str(row.get("source", "")))
+    if match:
+        return int(match.group(1))
+    return None
+
+def percentile(vals, p):
+    if len(vals) == 1:
+        return vals[0]
+    idx = (len(vals) - 1) * p
+    lo = math.floor(idx)
+    hi = math.ceil(idx)
+    if lo == hi:
+        return vals[lo]
+    return vals[lo] + (vals[hi] - vals[lo]) * (idx - lo)
+
+rows = []
+try:
+    with open(results_path, "r", encoding="utf-8") as handle:
+        for line in handle:
+            line = line.strip()
+            if line:
+                rows.append(json.loads(line))
+except (OSError, json.JSONDecodeError) as exc:
+    print(f"gemini-decisions-lane-trial: cannot read results: {exc}", file=sys.stderr)
+    sys.exit(1)
+
+threshold_chosen_in_sample = True
+holdout_from = None
+if holdout_raw != "":
+    holdout_from = int(holdout_raw)
+    threshold_chosen_in_sample = False
+    rows = [
+        row for row in rows
+        if sample_number(row) is not None and sample_number(row) > holdout_from
+    ]
+
+if not rows:
+    print("gemini-decisions-lane-trial: no samples evaluated.", file=sys.stderr)
+    sys.exit(1)
+
+n = len(rows)
+agreed = sum(1 for row in rows if row["agreed"])
+confs = sorted(row["confidence"] for row in rows)
+total_in = sum(int(row.get("input_tokens") or 0) for row in rows)
+total_out = sum(int(row.get("output_tokens") or 0) for row in rows)
+cost_usd = (total_in / 1_000_000.0) * price
+
+lane_names = sorted({row["recorded_lane"] for row in rows})
+lanes = {}
+unmeasured = []
+for lane in lane_names:
+    group = [row for row in rows if row["recorded_lane"] == lane]
+    count = len(group)
+    lane_agreed = sum(1 for row in group if row["agreed"])
+    measured = count >= min_samples
+    entry = {
+        "samples": count,
+        "agreed": lane_agreed,
+        "measured": measured,
+    }
+    if not measured:
+        entry["status"] = "unmeasured"
+        unmeasured.append(lane)
+    lanes[lane] = entry
+
+counts = {}
+for row in rows:
+    lane = row["recorded_lane"]
+    counts[lane] = counts.get(lane, 0) + 1
+majority_lane = sorted(counts.items(), key=lambda item: (-item[1], item[0]))[0][0]
+baseline_agreed = counts[majority_lane]
+
+above = [row for row in rows if row["confidence"] >= threshold]
+below = [row for row in rows if row["confidence"] < threshold]
+above_ok = sum(1 for row in above if row["agreed"])
+below_ok = sum(1 for row in below if row["agreed"])
+
+buckets = {
+    "<0.50": sum(1 for conf in confs if conf < 0.50),
+    "0.50-0.69": sum(1 for conf in confs if 0.50 <= conf < 0.70),
+    "0.70-0.84": sum(1 for conf in confs if 0.70 <= conf < 0.85),
+    ">=0.85": sum(1 for conf in confs if conf >= 0.85),
+}
+
+disagreements = [
+    {
+        "id": row["id"],
+        "source": row.get("source", ""),
+        "recorded_lane": row["recorded_lane"],
+        "predicted_lane": row["predicted_lane"],
+        "confidence": row["confidence"],
+    }
+    for row in rows
+    if not row["agreed"]
+]
+
+summary = {
+    "samples": n,
+    "agreed": agreed,
+    "agreement": f"{agreed}/{n}",
+    "agreement_rate": agreed / n,
+    "baseline": {
+        "lane": majority_lane,
+        "agreed": baseline_agreed,
+        "total": n,
+        "agreement": f"{baseline_agreed}/{n}",
+    },
+    "confidence_summary": {
+        "min": confs[0],
+        "p25": percentile(confs, 0.25),
+        "median": percentile(confs, 0.50),
+        "p75": percentile(confs, 0.75),
+        "max": confs[-1],
+    },
+    "confidence_buckets": buckets,
+    "threshold": threshold,
+    "threshold_chosen_in_sample": threshold_chosen_in_sample,
+    "holdout_from": holdout_from,
+    "above_threshold": {
+        "agreed": above_ok,
+        "total": len(above),
+        "agreement": f"{above_ok}/{len(above)}" if above else "0/0",
+    },
+    "below_threshold": {
+        "agreed": below_ok,
+        "total": len(below),
+        "agreement": f"{below_ok}/{len(below)}" if below else "0/0",
+    },
+    "min_samples": min_samples,
+    "lanes": lanes,
+    "unmeasured_lanes": unmeasured,
+    "disagreements": disagreements,
+    "usage": {
+        "input_tokens": total_in,
+        "output_tokens": total_out,
+        "avg_input_tokens": total_in / n,
+        "input_price_usd_per_million": price,
+        "cost_usd": cost_usd,
+    },
+}
+
+print(json.dumps(summary, indent=2))
+
+if recommend_adoption:
+    reasons = []
+    if threshold_chosen_in_sample:
+        reasons.append(
+            "threshold was chosen in-sample; rerun with --holdout-from on newer samples"
+        )
+    if unmeasured:
+        reasons.append(
+            "unmeasured lanes: " + ", ".join(unmeasured)
+        )
+    if reasons:
+        for reason in reasons:
+            print(f"gemini-decisions-lane-trial: cannot recommend adoption: {reason}", file=sys.stderr)
+        sys.exit(1)
+PY
+}
+
+if [ -n "$summarize_path" ]; then
+  if [ -n "$mock_dir" ] || [ -n "$out_path" ] || [ "$samples_path" != "$default_samples" ] || [ "$endpoint" != "$default_endpoint" ] || [ "$max_calls" != "30" ]; then
+    printf 'gemini-decisions-lane-trial: --summarize cannot be combined with --samples, --out, --mock, --endpoint, or --max-calls\n' >&2
+    exit 2
+  fi
+  if [ ! -f "$summarize_path" ]; then
+    printf 'gemini-decisions-lane-trial: results file not found: %s\n' "$summarize_path" >&2
+    exit 2
+  fi
+  print_summary "$summarize_path"
+  exit $?
+fi
+
 case "$max_calls" in
   ''|*[!0-9]*)
     printf 'gemini-decisions-lane-trial: --max-calls must be an integer (got %s)\n' "$max_calls" >&2
@@ -99,8 +368,8 @@ case "$max_calls" in
     ;;
 esac
 
-if [ "$max_calls" -lt 1 ] || [ "$max_calls" -gt 60 ]; then
-  printf 'gemini-decisions-lane-trial: --max-calls must be between 1 and 60 (got %s)\n' "$max_calls" >&2
+if [ "$max_calls" -lt 1 ] || [ "$max_calls" -gt "$MAX_CALLS_LIMIT" ]; then
+  printf 'gemini-decisions-lane-trial: --max-calls must be between 1 and %s (got %s)\n' "$MAX_CALLS_LIMIT" "$max_calls" >&2
   exit 2
 fi
 
@@ -114,12 +383,10 @@ if [ -z "$mock_dir" ] && [ -z "${GEMINI_API_KEY:-}" ]; then
   exit 2
 fi
 
-for cmd in jq python3; do
-  if ! command -v "$cmd" >/dev/null 2>&1; then
-    printf 'gemini-decisions-lane-trial: missing required command: %s\n' "$cmd" >&2
-    exit 2
-  fi
-done
+if ! command -v jq >/dev/null 2>&1; then
+  printf 'gemini-decisions-lane-trial: missing required command: jq\n' >&2
+  exit 2
+fi
 
 if [ -z "$mock_dir" ] && ! command -v curl >/dev/null 2>&1; then
   printf 'gemini-decisions-lane-trial: missing required command: curl\n' >&2
@@ -220,80 +487,4 @@ if [ -n "$out_path" ]; then
   cp "$results_file" "$out_path"
 fi
 
-python3 - "$results_file" "$threshold" <<'PY'
-import json
-import math
-import sys
-
-results_path = sys.argv[1]
-threshold = float(sys.argv[2])
-
-rows = []
-with open(results_path, "r", encoding="utf-8") as f:
-    for line in f:
-        line = line.strip()
-        if line:
-            rows.append(json.loads(line))
-
-n = len(rows)
-if n == 0:
-    print("No samples evaluated.", file=sys.stderr)
-    sys.exit(1)
-
-agreed = sum(1 for r in rows if r["agreed"])
-confs = sorted(r["confidence"] for r in rows)
-total_in = sum(r["input_tokens"] for r in rows)
-total_out = sum(r["output_tokens"] for r in rows)
-cost_usd = (total_in / 1_000_000.0) * 0.10
-
-def pct(vals, p):
-    if len(vals) == 1:
-        return vals[0]
-    idx = (len(vals) - 1) * p
-    lo = math.floor(idx)
-    hi = math.ceil(idx)
-    if lo == hi:
-        return vals[lo]
-    return vals[lo] + (vals[hi] - vals[lo]) * (idx - lo)
-
-above = [r for r in rows if r["confidence"] >= threshold]
-below = [r for r in rows if r["confidence"] < threshold]
-above_ok = sum(1 for r in above if r["agreed"])
-below_ok = sum(1 for r in below if r["agreed"])
-
-buckets = {
-    "<0.50": sum(1 for c in confs if c < 0.50),
-    "0.50-0.69": sum(1 for c in confs if 0.50 <= c < 0.70),
-    "0.70-0.84": sum(1 for c in confs if 0.70 <= c < 0.85),
-    ">=0.85": sum(1 for c in confs if c >= 0.85),
-}
-
-print(f"samples={n}")
-print(f"agreed={agreed}/{n} ({agreed / n * 100:.1f}%)")
-print(
-    f"confidence_summary=min:{confs[0]:.4f} p25:{pct(confs, 0.25):.4f} "
-    f"median:{pct(confs, 0.50):.4f} p75:{pct(confs, 0.75):.4f} max:{confs[-1]:.4f}"
-)
-print(
-    "confidence_buckets="
-    + " ".join(f"{k}:{v}" for k, v in buckets.items())
-)
-print(
-    f"threshold={threshold:.2f} "
-    f"above={above_ok}/{len(above)} "
-    f"below_ask_maintainer={below_ok}/{len(below)}"
-)
-print(
-    f"usage=input_tokens:{total_in} output_tokens:{total_out} "
-    f"avg_input_tokens:{total_in / n:.1f} cost_usd:{cost_usd:.6f}"
-)
-
-disagreements = [r for r in rows if not r["agreed"]]
-if disagreements:
-    print("disagreements:")
-    for r in disagreements:
-        print(
-            f"  - {r['id']} ({r['source']}): recorded={r['recorded_lane']} "
-            f"predicted={r['predicted_lane']} confidence={r['confidence']:.4f}"
-        )
-PY
+print_summary "$results_file"
