@@ -5,7 +5,8 @@ with a confidence threshold of `0.70` to route kit lane selection without
 free-text parsing. Ask the maintainer when confidence falls below `0.70`.
 
 Go/no-go recommendation: **Go** for lane routing with the `0.70` escalation
-gate.
+gate, after a held-out check of that threshold. Accuracy on `review` and
+`security-review` is not measured yet.
 
 ## Official pricing
 
@@ -30,9 +31,13 @@ returned `choice` against each item's recorded lane. Per-sample outputs are
 saved in
 [`results.jsonl`](../scripts/tests/fixtures/gemini-decisions-lane/results.jsonl).
 
+The `review` (2 samples) and `security-review` (1 sample) counts are too
+small to measure accuracy on those lanes.
+
 ## Measured results
 
-- **Agreement rate**: `28/30` (`93.3%`) against the recorded lanes.
+- **Agreement rate**: `28/30` (`93.3%`) against the recorded lanes. An
+  always-`coding` baseline on this set would be `20/30` (`66.7%`).
 - **Confidence distribution**: min `0.3388`, p25 `0.7853`, median `0.9150`,
   p75 `0.9692`, max `0.9893`.
 - **Confidence buckets**: `<0.50`: 2, `0.50-0.69`: 1, `0.70-0.84`: 5,
@@ -42,12 +47,16 @@ saved in
 
 ## Confidence threshold and escalation
 
-Set the automatic routing threshold at **`0.70`**. Above `0.70`, agreement was
-`27/27` (`100.0%`). All three samples below `0.70` (`0.3388`, `0.4905`, and one
-`0.50-0.69` case) included both disagreements (`kit-issue-140` at `0.3388` and
-`kit-pr-163` at `0.4905`). Routing `confidence < 0.70` to the maintainer keeps
-automated lane selection error-free on the trial set while escalating only 10%
-of tasks.
+The **`0.70`** threshold was chosen on these same 30 samples, so the `27/27`
+(`100.0%`) agreement above `0.70` is not a held-out result. Re-check the
+threshold on newer Issues that were not in this sample before adopting it
+for routing.
+
+On this trial set, all three samples below `0.70` (`0.3388`, `0.4905`, and
+one `0.50-0.69` case) included both disagreements (`kit-issue-140` at
+`0.3388` and `kit-pr-163` at `0.4905`). Routing `confidence < 0.70` to the
+maintainer keeps automated lane selection error-free on the trial set while
+escalating only 10% of tasks.
 
 ## Reproduce offline
 
