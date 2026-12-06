@@ -276,5 +276,77 @@ if [ "$positional_count" -gt 0 ]; then
 else
   set --
 fi
+if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$repo_root/scripts/lib/event-emit.sh" ]; then
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=lib/event-emit.sh
+  . "$repo_root/scripts/lib/event-emit.sh"
+  cc_emit() {
+    (
+      unset COMMAND_CODE_API_KEY
+      event_emit "$@"
+    ) || true
+  }
+  emit_job="commandcode-wrapper-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf '0')-$$"
+  emit_start_s="$(date -u +%s 2>/dev/null || printf '0')"
+  cc_emit job.started --actor commandcode-wrapper --agent commandcode \
+    --job "$emit_job" --model "$model"
+  cc_child_pid=""
+  cc_caught_sig=""
+  cc_trapped=0
+  # shellcheck disable=SC2317,SC2329 # invoked by INT and TERM traps
+  cc_forward_signal() {
+    cc_caught_sig="$1"
+    cc_trapped=1
+    if [ -n "$cc_child_pid" ]; then
+      kill -"$1" -"$cc_child_pid" 2>/dev/null || kill -"$1" "$cc_child_pid" 2>/dev/null || true
+    fi
+  }
+  trap 'cc_forward_signal INT' INT
+  trap 'cc_forward_signal TERM' TERM
+  # Keep SIGINT unignored in the background child so forwarded INT reaches it.
+  set -m 2>/dev/null || true
+  env -u COMMAND_CODE_API_KEY "$adapter" --auth login \
+    --mode "$mode" --model "$model" -- "$@" &
+  cc_child_pid=$!
+  set +m 2>/dev/null || true
+  if [ -n "$cc_caught_sig" ]; then
+    kill -"$cc_caught_sig" -"$cc_child_pid" 2>/dev/null || kill -"$cc_caught_sig" "$cc_child_pid" 2>/dev/null || true
+  fi
+  cc_run_rc=0
+  while :; do
+    cc_trapped=0
+    cc_run_rc=0
+    wait "$cc_child_pid" || cc_run_rc=$?
+    if [ "$cc_trapped" -eq 1 ] && kill -0 "$cc_child_pid" 2>/dev/null; then
+      continue
+    fi
+    break
+  done
+  trap - INT TERM
+  emit_end_s="$(date -u +%s 2>/dev/null || printf '0')"
+  emit_dur_s=$((emit_end_s - emit_start_s))
+  if [ "$emit_dur_s" -lt 0 ]; then
+    emit_dur_s=0
+  fi
+  if [ -n "$cc_caught_sig" ]; then
+    cc_emit job.stopped --actor commandcode-wrapper --agent commandcode \
+      --job "$emit_job" --model "$model" --outcome failed \
+      --reason cancelled --duration-s "$emit_dur_s"
+  elif [ "$cc_run_rc" -eq 0 ]; then
+    cc_emit job.finished --actor commandcode-wrapper --agent commandcode \
+      --job "$emit_job" --model "$model" --outcome ok --duration-s "$emit_dur_s"
+  else
+    case "$cc_run_rc" in
+      4|5) emit_reason="auth" ;;
+      124) emit_reason="timeout" ;;
+      130|143) emit_reason="cancelled" ;;
+      *) emit_reason="provider-error" ;;
+    esac
+    cc_emit job.stopped --actor commandcode-wrapper --agent commandcode \
+      --job "$emit_job" --model "$model" --outcome failed \
+      --reason "$emit_reason" --duration-s "$emit_dur_s"
+  fi
+  exit "$cc_run_rc"
+fi
 exec env -u COMMAND_CODE_API_KEY "$adapter" --auth login \
   --mode "$mode" --model "$model" -- "$@"

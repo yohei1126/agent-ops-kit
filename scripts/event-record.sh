@@ -455,7 +455,9 @@ deliver_record() {
 
   if [ "$sink_type" = "file" ]; then
     if [ -n "$sink_target" ] && [ ! -d "$sink_target" ]; then
-      if mkdir -p "$(dirname "$sink_target")" 2>/dev/null && printf '%s\n' "$record_line" >> "$sink_target" 2>/dev/null; then
+      local sink_dir=""
+      sink_dir="$(dirname -- "$sink_target" 2>/dev/null || true)"
+      if [ -n "$sink_dir" ] && mkdir -p -- "$sink_dir" 2>/dev/null && printf '%s\n' "$record_line" >> "$sink_target" 2>/dev/null; then
         sink_ok=1
       fi
     fi

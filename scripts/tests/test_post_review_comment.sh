@@ -2,6 +2,7 @@
 # Tests for scripts/post-review-comment.sh.
 # Uses a fake gh on PATH. No network and no real repository.
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 check="$repo_root/scripts/post-review-comment.sh"
@@ -692,6 +693,114 @@ for check_name in body record pr; do
     "policy denied post-review.$check_name with rule default.deny"
   unset POLICY_RULES
 done
+
+printf '== event emission ==\n'
+prc_sink="$work_tmp/prc-events.ndjson"
+prc_fail_exec="$work_tmp/prc-fail-sink.sh"
+printf '#!/usr/bin/env bash\nexit 1\n' > "$prc_fail_exec"
+chmod +x "$prc_fail_exec"
+prc_unwritable="$work_tmp/prc-unwritable"
+mkdir -p "$prc_unwritable/agent-ops-kit/events.spool.ndjson"
+
+reset_run
+printf 'Model: Example 1 (example/model-1) (Example / Agent)\nmodel-check-head: 0123456789abcdef\nReviewed the change.\n' > "$run/COMMENT.md"
+EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: emission off exits 0" 0
+if [ ! -e "$prc_sink" ]; then ok "26: emission off writes no sink file"; else bad "26: emission off writes no sink file" "sink created"; fi
+
+reset_run
+printf 'Model: Example 1 (example/model-1) (Example / Agent)\nmodel-check-head: 0123456789abcdef\nReviewed the change.\n' > "$run/COMMENT.md"
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: emission on exits 0" 0
+expect_out_has "26: emission on still prints comment URL" "https://github.example/pr/1#comment-1"
+if [ -f "$prc_sink" ] && [ "$(wc -l < "$prc_sink" | tr -d ' ')" -eq 1 ]; then
+  ok "26: emission on wrote 1 event line"
+else
+  bad "26: emission on wrote 1 event line" "missing or wrong line count"
+fi
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$prc_sink" >/dev/null 2>&1; then
+  ok "26: emitted model_check.posted passes validate"
+else
+  bad "26: emitted model_check.posted passes validate" "validation failed"
+fi
+if [ "$(jq -r '[.kind,.repo,(.pr|tostring),.head,.model] | join("|")' "$prc_sink")" = "model_check.posted|yohei1126/example-repo|7|0123456789abcdef|example/model-1" ]; then
+  ok "26: emitted event carries repo, pr, head, and model"
+else
+  bad "26: emitted event carries repo, pr, head, and model" "$(cat "$prc_sink")"
+fi
+
+# Refused or failed posts emit nothing.
+rm -f "$prc_sink"
+reset_run
+good_body
+PRC_IS_DRAFT=false
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: non-draft refusal with emit=1 exits 1" 1
+if [ ! -e "$prc_sink" ]; then ok "26: refused post emits nothing"; else bad "26: refused post emits nothing" "sink created"; fi
+
+reset_run
+good_body
+PRC_FAIL_COMMENT=1
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: failed post with emit=1 exits 3" 3
+if [ ! -e "$prc_sink" ]; then ok "26: failed post emits nothing"; else bad "26: failed post emits nothing" "sink created"; fi
+
+# Failing sink preserves exit 0.
+reset_run
+good_body
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$prc_fail_exec" XDG_STATE_HOME="$prc_unwritable" \
+  run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: failing sink preserves exit 0" 0
+expect_out_has "26: failing sink still prints comment URL" "https://github.example/pr/1#comment-1"
+
+# Missing jq preserves exit 0.
+reset_run
+good_body
+prc_nojq="$work_tmp/prc-nojq"
+make_tool_path "$prc_nojq" bash sh cat wc grep tr mktemp rm mkdir rmdir dirname date uname hostname env
+cp "$fake_bin/gh" "$prc_nojq/gh"
+check_path="$prc_nojq"
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: missing jq preserves exit 0" 0
+expect_out_has "26: missing jq still prints comment URL" "https://github.example/pr/1#comment-1"
+check_path="$fake_bin:$PATH"
+
+# A failure inside the emission block still prints the URL and exits 0.
+reset_run
+good_body
+prc_broken_kit="$work_tmp/prc-broken-kit"
+mkdir -p "$prc_broken_kit/scripts/lib" "$prc_broken_kit/policy"
+cp "$check" "$prc_broken_kit/scripts/post-review-comment.sh"
+cp "$repo_root/scripts/policy-eval.sh" "$prc_broken_kit/scripts/policy-eval.sh"
+cp "$repo_root/scripts/lib/policy-eval.sh" "$prc_broken_kit/scripts/lib/policy-eval.sh"
+cp "$repo_root/policy/rules" "$prc_broken_kit/policy/rules"
+printf '#!/usr/bin/env bash\nprintf "stray stdout\\n"\nfalse\n' > "$prc_broken_kit/scripts/lib/event-emit.sh"
+out="$(run_check_env env EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" /bin/bash "$prc_broken_kit/scripts/post-review-comment.sh" --run "$run" --repo "$repo" --pr 7 2>"$err_file")"
+status=$?
+err="$(cat "$err_file")"
+expect_status "26: failure inside emission block preserves exit 0" 0
+if [ "$out" = "https://github.example/pr/1#comment-1" ]; then
+  ok "26: failure inside emission block leaves URL stdout intact"
+else
+  bad "26: failure inside emission block leaves URL stdout intact" "got: $out"
+fi
+
+# UTF-8 locale does not let non-ASCII letters slip into model or head fields.
+rm -f "$prc_sink"
+reset_run
+printf 'Model: Café (café/model-1)\nmodel-check-head: 0123456é\nReviewed the change.\n' > "$run/COMMENT.md"
+LC_ALL=en_US.UTF-8 EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: UTF-8 locale with non-ASCII model/head exits 0" 0
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$prc_sink" >/dev/null 2>&1; then
+  ok "26: UTF-8 locale emitted event passes validate"
+else
+  bad "26: UTF-8 locale emitted event passes validate" "validation failed"
+fi
+if [ "$(jq -r '[.kind,.model,(.head // "none")] | join("|")' "$prc_sink")" = "model_check.posted|Caf-caf/model-1|none" ]; then
+  ok "26: UTF-8 locale sanitized non-ASCII model and rejected non-ASCII head"
+else
+  bad "26: UTF-8 locale sanitized non-ASCII model and rejected non-ASCII head" "$(cat "$prc_sink")"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then

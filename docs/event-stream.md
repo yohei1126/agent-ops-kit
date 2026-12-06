@@ -113,3 +113,19 @@ blocked. [`scripts/event-view.sh`](../scripts/event-view.sh) reads one or more
 NDJSON files offline and prints the grouped plain-text job summary without
 writing any files. Run either script with `--help` for its flags, sink syntax,
 and exit behavior.
+
+## Emitters and opt-in switch
+
+Event emission from kit launchers and gates is off by default. Set
+`EVENT_STREAM_EMIT=1` in the environment to emit v1 records through
+[`scripts/lib/event-emit.sh`](../scripts/lib/event-emit.sh) to
+[`scripts/event-record.sh`](../scripts/event-record.sh); any other value or an
+unset variable is a silent no-op, and emission errors never fail or block the
+caller.
+
+| Script | Events emitted |
+| --- | --- |
+| [`scripts/agent-launch.sh`](../scripts/agent-launch.sh) | `job.started` right before starting the adapter |
+| [`scripts/commandcode-wrapper.sh`](../scripts/commandcode-wrapper.sh) | `job.started` before the model run, then `job.finished` or `job.stopped` with duration |
+| [`scripts/fireworks-flex.sh`](../scripts/fireworks-flex.sh) | `job.started` before the request, then `job.finished` or `job.stopped` with duration and reported token counts |
+| [`scripts/post-review-comment.sh`](../scripts/post-review-comment.sh) | `model_check.posted` after a comment is posted |

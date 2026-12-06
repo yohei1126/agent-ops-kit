@@ -179,37 +179,123 @@ fi
 command -v curl >/dev/null 2>&1 || die "curl is required" 3
 base="${FIREWORKS_BASE_URL:-https://api.fireworks.ai/inference/v1}"
 
+emit_lib="$self_dir/lib/event-emit.sh"
+emit_started=0
+emit_job=""
+emit_start_s=0
+emit_in_tokens=""
+emit_out_tokens=""
+if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$emit_lib" ]; then
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=lib/event-emit.sh
+  . "$emit_lib"
+  emit_job="fireworks-flex-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf '0')-$$"
+  emit_start_s="$(date -u +%s 2>/dev/null || printf '0')"
+  (
+    unset FIREWORKS_API_KEY
+    event_emit job.started --actor fireworks-flex --job "$emit_job" --model "$model"
+  )
+  emit_started=1
+fi
+
+emit_finish_or_stop() {
+  local kind="$1" outcome="$2" reason="${3:-}"
+  [ "$emit_started" = 1 ] || return 0
+  local emit_end_s emit_dur_s
+  emit_end_s="$(date -u +%s 2>/dev/null || printf '0')"
+  emit_dur_s=$((emit_end_s - emit_start_s))
+  if [ "$emit_dur_s" -lt 0 ]; then
+    emit_dur_s=0
+  fi
+  local emit_args=(--actor fireworks-flex --job "$emit_job" --model "$model" --outcome "$outcome" --duration-s "$emit_dur_s")
+  if [ -n "$reason" ]; then
+    emit_args[${#emit_args[@]}]="--reason"
+    emit_args[${#emit_args[@]}]="$reason"
+  fi
+  if [ -n "$emit_in_tokens" ]; then
+    emit_args[${#emit_args[@]}]="--input-tokens"
+    emit_args[${#emit_args[@]}]="$emit_in_tokens"
+  fi
+  if [ -n "$emit_out_tokens" ]; then
+    emit_args[${#emit_args[@]}]="--output-tokens"
+    emit_args[${#emit_args[@]}]="$emit_out_tokens"
+  fi
+  (
+    unset FIREWORKS_API_KEY
+    event_emit "$kind" "${emit_args[@]}"
+  )
+  emit_started=0
+}
+
 # The key goes through a curl config on stdin, never through argv.
+curl_rc=0
 code="$(printf 'header = "Authorization: Bearer %s"\n' "$FIREWORKS_API_KEY" |
   curl -sS -o "$tmpd/response.json" -w '%{http_code}' --config - \
     -H 'Content-Type: application/json' --data-binary "@$tmpd/request.json" \
-    "$base/chat/completions" 2>"$tmpd/curl.err")" || {
+    "$base/chat/completions" 2>"$tmpd/curl.err")" || curl_rc=$?
+if [ "$curl_rc" -ne 0 ]; then
+  if [ "$curl_rc" -eq 28 ]; then
+    emit_finish_or_stop job.stopped failed timeout
+  else
+    emit_finish_or_stop job.stopped failed provider-error
+  fi
   die "request failed: $(redact "$(tr -d '\n' < "$tmpd/curl.err")" | cut -c1-200)" 3
-}
+fi
 if [ "$code" != 200 ]; then
+  case "$code" in
+    429) emit_finish_or_stop job.stopped failed rate-limit ;;
+    401|403) emit_finish_or_stop job.stopped failed auth ;;
+    408|504) emit_finish_or_stop job.stopped failed timeout ;;
+    *) emit_finish_or_stop job.stopped failed provider-error ;;
+  esac
   msg="$(jq -r '.error.message // .error // empty' "$tmpd/response.json" 2>/dev/null | head -c 300 || true)"
   msg="$(redact "$msg")"
   die "provider returned HTTP $code: ${msg:-no message}" 3
 fi
 
-jq -e '.choices[0].message' "$tmpd/response.json" >/dev/null 2>&1 || die "response has no choices[0].message" 3
+if ! jq -e '.choices[0].message' "$tmpd/response.json" >/dev/null 2>&1; then
+  emit_finish_or_stop job.stopped failed provider-error
+  die "response has no choices[0].message" 3
+fi
 
 finish="$(jq -r '.choices[0].finish_reason // "none"' "$tmpd/response.json")"
 reasoning_tokens="$(jq -r '.usage.completion_tokens_details.reasoning_tokens // 0' "$tmpd/response.json")"
 completion_tokens="$(jq -r '.usage.completion_tokens // 0' "$tmpd/response.json")"
+sanitize_uint() {
+  (
+    LC_ALL=C
+    case "${1:-}" in
+      ''|*[!0-9]*|0[0-9]*) ;;
+      *) printf '%s' "$1" ;;
+    esac
+  )
+}
+
+if [ "$emit_started" = 1 ]; then
+  emit_in_tokens="$(jq -r '(.usage.prompt_tokens // .usage.input_tokens // empty) | if (type == "number") and (. >= 0) and (. == floor) then floor else empty end' "$tmpd/response.json" 2>/dev/null || true)"
+  emit_out_tokens="$(jq -r '(.usage.completion_tokens // .usage.output_tokens // empty) | if (type == "number") and (. >= 0) and (. == floor) then floor else empty end' "$tmpd/response.json" 2>/dev/null || true)"
+  emit_in_tokens="$(sanitize_uint "$emit_in_tokens")"
+  emit_out_tokens="$(sanitize_uint "$emit_out_tokens")"
+fi
 jq -r '.choices[0].message.content // ""' "$tmpd/response.json" > "$tmpd/answer.txt"
 summary="finish_reason=$finish completion_tokens=$completion_tokens reasoning_tokens=$reasoning_tokens"
 
 # finish_reason=length means the cap cut the answer, even when some text came back.
 if [ "$finish" = length ]; then
+  emit_finish_or_stop job.stopped failed budget-limit
   die "finish_reason=length: the $max_tokens-token cap was reached ($summary); no answer written. Lower the reasoning effort or raise --max-tokens" 1
 fi
 if ! grep -q '[^[:space:]]' "$tmpd/answer.txt"; then
+  emit_finish_or_stop job.stopped failed provider-error
   die "empty answer ($summary); no answer written" 1
 fi
-scan_file "$tmpd/answer.txt" answer || exit 1
+if ! scan_file "$tmpd/answer.txt" answer; then
+  emit_finish_or_stop job.stopped failed soft-deny
+  exit 1
+fi
 
 mkdir -p "$(dirname "$out_file")"
 cp "$tmpd/answer.txt" "$out_file.tmp.$$"
 mv "$out_file.tmp.$$" "$out_file"
+emit_finish_or_stop job.finished ok
 printf '%s: ok (%s) wrote %s\n' "$script" "$summary" "$out_file"
