@@ -266,6 +266,7 @@ new_case
 mk_prs 1
 echo '[{"ghsa_id":"GHSA-1111","severity":"high","summary":"Sample advisory","vulnerabilities":[{"package":{"ecosystem":"npm"}}]}]' > "$MOCK_DIR/advisories.json"
 printf 'Task one completed.\nTask two open.\n' > "$INPUTS_DIR/task-export.txt"
+printf 'Disabled job input that must never be sent.\n' > "$INPUTS_DIR/disabled-job.txt"
 printf 'Monthly item one.\n' > "$INPUTS_DIR/monthly-review.txt"
 gb slot --slot morning --inputs "$INPUTS_DIR"
 [ "$rc" = 0 ]; check "wed morning slot exits 0" "$?"
@@ -433,6 +434,7 @@ jq -e '.status=="stale" and .expected_date=="2026-12-24" and .result_date=="2026
 [ "$(head -1 "$STATE/out/relay/security.md")" = "Status: fresh" ]; check "job with expected date result stays fresh" "$?"
 # monthly-review (day 23) has no 2026-12-23.md and 18:00 deadline passed -> stale with No earlier result.
 [ "$(head -1 "$STATE/out/relay/monthly-review.md")" = "Status: stale" ] && grep -q 'No earlier result.' "$STATE/out/relay/monthly-review.md"; check "stale relay with no prior result writes No earlier result." "$?"
+[ ! -e "$STATE/out/relay/disabled-job.md" ]; check "relay never writes a disabled job" "$?"
 
 # --- 10. --dry-run writes no markers and no day record -----------------------
 new_case
@@ -450,6 +452,95 @@ echo '{"models":[{"name":"models/gemini-3.8-flash","supportedGenerationMethods":
 printf 'Clean daily input.\n' > "$INPUTS_DIR/task-export.txt"
 gb slot --slot morning --inputs "$INPUTS_DIR"
 [ "$rc" = 1 ] && [ "$(posts)" = 1 ]; check "missing Argon model fails check step but still submits Flash summary batch" "$?"
+
+# --- 12. relay returns to fresh when a result for the expected date exists ---
+new_case
+mkdir -p "$STATE/out/task-export" "$STATE/out/relay"
+printf 'Model: test\nLate but present body.\n' > "$STATE/out/task-export/2026-12-24.md"
+printf 'Status: stale\nExpected-date: 2026-12-24\nResult-date: none\n\nNo earlier result.\n' > "$STATE/out/relay/task-export.md"
+NOW_USE=$((NOW + 96300))
+gb relay
+[ "$rc" = 0 ] && [ "$(head -1 "$STATE/out/relay/task-export.md")" = "Status: fresh" ] && [ "$(sed -n 2p "$STATE/out/relay/task-export.md")" = "Result-date: 2026-12-24" ]; check "relay refresh turns stale into fresh when the expected result exists" "$?"
+jq -e '.status=="fresh" and .result_date=="2026-12-24"' "$STATE/out/relay/task-export.json" >/dev/null; check "fresh relay json after refresh" "$?"
+
+# --- 13. an older late batch never regresses a newer relay; string token counts ---
+new_case
+mkdir -p "$STATE/out/task-export" "$STATE/out/relay" "$STATE/batches" "$STATE/counters"
+printf 'Model: test\nNewer body.\n' > "$STATE/out/task-export/2026-12-24.md"
+printf 'Status: fresh\nResult-date: 2026-12-24\n\nNewer body.\n' > "$STATE/out/relay/task-export.md"
+printf '{"job":"task-export","status":"fresh","result_date":"2026-12-24","expected_date":"2026-12-24","file":null,"updated_at":1}\n' > "$STATE/out/relay/task-export.json"
+printf '{"id":"bold-1","job":"summary","model":"gemini-3.8-flash","status":"submitted","submitted_at":%s,"keys":["task-export--2026-12-22"],"reserved_cost_microusd":1,"api_name":"batches/summary-1"}\n' "$((NOW - 86400))" > "$STATE/batches/bold-1.json"
+cat > "$MOCK_DIR/poll-summary.json" <<'EOF'
+{"done":true,"metadata":{"state":"BATCH_STATE_SUCCEEDED"},"response":{"inlinedResponses":[{"metadata":{"key":"task-export--2026-12-22"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Older body."}]}}],"usageMetadata":{"promptTokenCount":"100","candidatesTokenCount":"40","thoughtsTokenCount":"5"}}}]}}
+EOF
+NOW_USE=$((NOW + 96300))
+gb poll
+[ "$rc" = 0 ] && [ -f "$STATE/out/task-export/2026-12-22.md" ]; check "older batch output is still written" "$?"
+[ "$(sed -n 2p "$STATE/out/relay/task-export.md")" = "Result-date: 2026-12-24" ]; check "older batch does not regress the newer relay" "$?"
+jq -s -e 'map(.out_tokens)|add == 45' "$STATE"/daily/*.json >/dev/null; check "string token counts are converted before adding" "$?"
+
+# --- 14. a deny pattern in the brief file refuses that request only ----------
+new_case
+echo '[{"ghsa_id":"GHSA-1111","severity":"high","summary":"Sample advisory","vulnerabilities":[{"package":{"ecosystem":"npm"}}]}]' > "$MOCK_DIR/advisories.json"
+printf 'Clean daily input.\n' > "$INPUTS_DIR/task-export.txt"
+denied_word="Example"; denied_word="${denied_word} Corp"
+printf 'Summarize for %s staff.\n' "$denied_word" > "$CFG_DIR/briefs/task-export.txt"
+gb slot --slot morning --inputs "$INPUTS_DIR"
+jq -e '.refused | any(.job=="task-export" and .reason=="deny pattern in brief" and .label=="employer-name")' "$STATE/daily/2026-12-23.json" >/dev/null; check "deny pattern in the brief is refused with its label" "$?"
+jq -e '.batch.input_config.requests.requests | length == 1 and .[0].metadata.key == "security--2026-12-23"' "$MOCK_DIR/submit-summary.json" >/dev/null; check "only the clean request goes when a brief is refused" "$?"
+grep -rq "$denied_word" "$STATE" "$work/out" "$work/err"; [ "$?" != 0 ]; check "denied brief text never appears in state or logs" "$?"
+
+# --- 15. deny file that is a directory, or malformed, fails closed ----------
+new_case
+echo '[{"ghsa_id":"GHSA-1111","severity":"high","summary":"Sample advisory","vulnerabilities":[{"package":{"ecosystem":"npm"}}]}]' > "$MOCK_DIR/advisories.json"
+printf 'Clean daily input.\n' > "$INPUTS_DIR/task-export.txt"
+DENY_USE="$CFG_DIR"
+gb slot --slot morning --inputs "$INPUTS_DIR"
+jq -e '.refused | any(.job=="task-export" and .reason=="deny-file-missing")' "$STATE/daily/2026-12-23.json" >/dev/null; check "a directory as deny file refuses summary requests" "$?"
+new_case
+echo '[{"ghsa_id":"GHSA-1111","severity":"high","summary":"Sample advisory","vulnerabilities":[{"package":{"ecosystem":"npm"}}]}]' > "$MOCK_DIR/advisories.json"
+printf 'Clean daily input.\n' > "$INPUTS_DIR/task-export.txt"
+printf '\t[Ee]xample#x\n' > "$work/bad-deny.txt"
+DENY_USE="$work/bad-deny.txt"
+gb slot --slot morning --inputs "$INPUTS_DIR"
+jq -e '.refused | any(.job=="task-export" and .label=="invalid-deny-file")' "$STATE/daily/2026-12-23.json" >/dev/null; check "an indented rule with a hash is refused, not skipped as a comment" "$?"
+
+# --- 16. a deny pattern in a model-check diff fails that item ----------------
+new_case
+mk_prs 1
+printf 'diff --git a/x b/x\n+text about %s\n' "Example Corp" > "$MOCK_DIR/diff-1.txt"
+gb scan
+gb submit --threshold 1
+[ "$(posts)" = 0 ]; check "a denied model-check diff is not submitted" "$?"
+grep -l 'deny pattern in input' "$STATE"/items/*.json >/dev/null 2>&1; check "the denied item is marked failed with the reason" "$?"
+
+# --- 17. job ids that collide with the key delimiter or the relay folder -----
+new_case
+jq '.jobs[0].id = "bad--id"' "$SLOTS_USE" > "$CFG_DIR/bad-id.json"
+SLOTS_USE="$CFG_DIR/bad-id.json" gb plan
+[ "$rc" = 2 ]; check "plan exits 2 on a job id with a double hyphen" "$?"
+jq '.jobs[0].id = "relay"' "$SLOTS_USE" > "$CFG_DIR/bad-id2.json"
+SLOTS_USE="$CFG_DIR/bad-id2.json" gb plan
+[ "$rc" = 2 ]; check "plan exits 2 on the reserved job id relay" "$?"
+
+# --- 18. secret-shaped input is refused per request --------------------------
+new_case
+echo '[{"ghsa_id":"GHSA-1111","severity":"high","summary":"Sample advisory","vulnerabilities":[{"package":{"ecosystem":"npm"}}]}]' > "$MOCK_DIR/advisories.json"
+tok="gh""p_"; tok="${tok}0123456789abcdefghijklmnopqrstuvwxyz"
+printf 'token %s\n' "$tok" > "$INPUTS_DIR/task-export.txt"
+gb slot --slot morning --inputs "$INPUTS_DIR"
+jq -e '.refused | any(.job=="task-export" and .reason=="secret pattern")' "$STATE/daily/2026-12-23.json" >/dev/null; check "secret-shaped input is refused in the day record" "$?"
+jq -e '.batch.input_config.requests.requests | length == 1' "$MOCK_DIR/submit-summary.json" >/dev/null; check "only the clean request is submitted after a secret refusal" "$?"
+grep -rq "$tok" "$STATE" "$work/out" "$work/err"; [ "$?" != 0 ]; check "secret-shaped text never appears in state or logs" "$?"
+
+# --- 19. rerun on the same day does not duplicate refused entries ------------
+new_case
+echo '[{"ghsa_id":"GHSA-1111","severity":"high","summary":"Sample advisory","vulnerabilities":[{"package":{"ecosystem":"npm"}}]}]' > "$MOCK_DIR/advisories.json"
+printf 'Clean daily input.\n' > "$INPUTS_DIR/task-export.txt"
+DENY_USE=""
+gb slot --slot morning --inputs "$INPUTS_DIR"
+gb slot --slot morning --inputs "$INPUTS_DIR"
+jq -e '.refused | map(select(.job=="task-export")) | length == 1' "$STATE/daily/2026-12-23.json" >/dev/null; check "rerun does not duplicate the refused entry" "$?"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

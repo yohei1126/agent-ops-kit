@@ -246,7 +246,7 @@ load_and_validate_slots() {
       else
         (($j|keys) - ["id","kind","slot","cadence","day","deadline","brief_file","enabled"]) as $unk |
         if ($unk|length)>0 then "unknown job key: " + $unk[0]
-        elif ($j.id | (type!="string" or (test("^[a-z][a-z0-9-]{0,47}$")|not))) then "invalid job id"
+        elif ($j.id | (type!="string" or (test("^[a-z][a-z0-9-]{0,47}$")|not) or contains("--") or .=="relay")) then "invalid job id (no double hyphen, not relay)"
         elif ($j.kind | (type!="string" or (.!="security" and .!="lessons" and .!="summary"))) then "invalid kind for job " + $j.id
         elif ($j.slot as $sn | ($sn|type!="string") or (($slots|has($sn))|not)) then "unknown slot for job " + $j.id
         elif ($j.cadence | (type!="string" or (.!="daily" and .!="weekly" and .!="monthly"))) then "invalid cadence for job " + $j.id
@@ -399,22 +399,20 @@ scan_file() {
 # scan_deny FILE: 0 clean; 1 hit or invalid deny file; 2 deny file unset/unreadable.
 DENY_HIT_LABEL=""
 scan_deny() {
-  local f="${GEMINI_BATCH_DENY_FILE:-}" line tab cr label ere rc
+  local f="${GEMINI_BATCH_DENY_FILE:-}" line trimmed tab cr label ere rc
   DENY_HIT_LABEL=""
-  [ -n "$f" ] && [ -r "$f" ] || return 2
+  [ -n "$f" ] && [ -f "$f" ] && [ -r "$f" ] || return 2
   tab="$(printf '\t')"
   cr="$(printf '\r')"
   while IFS= read -r line || [ -n "$line" ]; do
     line="${line%"$cr"}"
-    case "$line" in
-      '' | '#'*) continue ;;
+    trimmed="${line#"${line%%[![:space:]]*}"}"
+    [ -n "$trimmed" ] || continue
+    case "$trimmed" in
+      '#'*) continue ;;
     esac
     case "$line" in
-      *[!$' \t']*) ;;
-      *) continue ;;
-    esac
-    case "$line" in
-      [[:space:]]*'#'*) continue ;;
+      [[:space:]]*) log "deny file: leading whitespace before a label; refused" >&2; DENY_HIT_LABEL="invalid-deny-file"; return 1 ;;
     esac
     case "$line" in
       *"$tab"*) ;;
@@ -502,7 +500,7 @@ daily_record_poll() { # BATCHFILE RESPONSEFILE
         (.metadata.key // "") as $k |
         (.response.usageMetadata // {}) as $u |
         (($u.promptTokenCount // 0) | tonumber) as $in |
-        ((($u.candidatesTokenCount // 0) + ($u.thoughtsTokenCount // 0)) | tonumber) as $out |
+        ((($u.candidatesTokenCount // 0) | tonumber) + (($u.thoughtsTokenCount // 0) | tonumber)) as $out |
         {
           job: (if $bjob == "check" then "model-check"
                 elif ($k | contains("--")) then ($k | split("--")[0])
@@ -531,9 +529,9 @@ daily_record_event() { # DATE (refused|skipped) JOB REASON [LABEL]
   local df kind="$2" j="$3" r="$4" lbl="${5:-}"
   df="$(ensure_daily "$1")"
   if [ -n "$lbl" ]; then
-    jset "$df" '.[$k] += [{job:$j,reason:$r,label:$l}]' --arg k "$kind" --arg j "$j" --arg r "$r" --arg l "$lbl"
+    jset "$df" 'if any(.[$k][]; .job==$j and .reason==$r and (.label // "")==$l) then . else .[$k] += [{job:$j,reason:$r,label:$l}] end' --arg k "$kind" --arg j "$j" --arg r "$r" --arg l "$lbl"
   else
-    jset "$df" '.[$k] += [{job:$j,reason:$r}]' --arg k "$kind" --arg j "$j" --arg r "$r"
+    jset "$df" 'if any(.[$k][]; .job==$j and .reason==$r and (.label // "")=="") then . else .[$k] += [{job:$j,reason:$r}] end' --arg k "$kind" --arg j "$j" --arg r "$r"
   fi
 }
 
@@ -865,7 +863,7 @@ cmd_scan() {
 queued_items() { local f; for f in "$state"/items/*.json; do [ -e "$f" ] && [ "$(jq -r .status "$f")" = queued ] && printf '%s\n' "$f"; done; return 0; }
 
 cmd_submit() {
-  local view files cnt oldest f t due=0 reqs="$tmpd/reqs.json" n=0 tin=0 reqin=0 diffp est repo pr head owner author cross a_allow grc
+  local view files cnt oldest f t due=0 reqs="$tmpd/reqs.json" n=0 tin=0 reqin=0 diffp est repo pr head owner author cross a_allow grc drc
   files="$(queued_items)"
   [ -n "$files" ] || { log "nothing queued"; return 0; }
   cnt=$(printf '%s\n' "$files" | wc -l | tr -d ' ')
@@ -897,6 +895,9 @@ cmd_submit() {
     est="$(est_tokens "$diffp")"
     if [ "$est" -gt 100000 ]; then jset "$f" '.status="failed"|.reason="diff too large for one request"'; continue; fi
     scan_file "$diffp" || { jset "$f" '.status="failed"|.reason="secret pattern in input"'; continue; }
+    # A consumer deny file, when set, also applies to model-check diffs.
+    drc=0; scan_deny "$diffp" || drc=$?
+    [ "$drc" != 1 ] || { jset "$f" '.status="failed"|.reason="deny pattern in input"'; continue; }
     if is_optin "$repo"; then
       grc=0; gitleaks_clean "$diffp" || grc=$?
       case "$grc" in
@@ -1050,7 +1051,7 @@ cmd_poll() {
 }
 
 finish_slot_batch() { # BATCHFILE: write per-key output and fresh relay files
-  local b="$1" model key job_id res_date text of rf rj
+  local b="$1" model key job_id res_date text of cur drc
   model="$(jq -r .model "$b")"
   for key in $(jq -r '.keys[]' "$b"); do
     case "$key" in
@@ -1072,17 +1073,19 @@ finish_slot_batch() { # BATCHFILE: write per-key output and fresh relay files
       printf 'Model: %s (%s) (Gemini API)\n' "$(model_name "$model")" "$model"
       printf '%s\n' "$text" | sanitize
     } > "$of.tmp"
+    drc=0
+    scan_deny "$of.tmp" || drc=$?
+    if [ "$drc" = 1 ]; then
+      rm -f "$of.tmp"
+      log "batch $(jq -r .id "$b") key $key: deny pattern in output; dropped" >&2
+      continue
+    fi
     if scan_file "$of.tmp"; then
       mv "$of.tmp" "$of"
-      rf="$out_dir/relay/$job_id.md"
-      rj="$out_dir/relay/$job_id.json"
-      {
-        printf 'Status: fresh\n'
-        printf 'Result-date: %s\n\n' "$res_date"
-        tail -n +2 "$of"
-      } > "$rf.tmp" && mv "$rf.tmp" "$rf"
-      jq -n --arg j "$job_id" --arg rd "$res_date" --arg ed "$res_date" --arg f "$of" --argjson t "$now" \
-        '{job:$j,status:"fresh",result_date:$rd,expected_date:$ed,file:$f,updated_at:$t}' > "$rj.tmp" && mv "$rj.tmp" "$rj"
+      cur="$(jq -r '.result_date // ""' "$out_dir/relay/$job_id.json" 2>/dev/null || true)"
+      if [ -z "$cur" ] || ! [ "$res_date" \< "$cur" ]; then
+        relay_write_fresh "$job_id" "$res_date" "$of"
+      fi
     else
       rm -f "$of.tmp"
       log "batch $(jq -r .id "$b") key $key: secret pattern in output; dropped" >&2
@@ -1398,6 +1401,17 @@ is_job_due_on() { # CADENCE DAY_SPEC WDAY DOM
   return 1
 }
 
+relay_write_fresh() { # JOB DATE FILE
+  local rf="$out_dir/relay/$1.md" rj="$out_dir/relay/$1.json"
+  {
+    printf 'Status: fresh\n'
+    printf 'Result-date: %s\n\n' "$2"
+    tail -n +2 "$3"
+  } > "$rf.tmp" && mv "$rf.tmp" "$rf"
+  jq -n --arg j "$1" --arg rd "$2" --arg f "$3" --argjson t "$now" \
+    '{job:$j,status:"fresh",result_date:$rd,expected_date:$rd,file:$f,updated_at:$t}' > "$rj.tmp" && mv "$rj.tmp" "$rj"
+}
+
 relay_refresh() {
   local jid jslot jcad jday jdead shhmm sm dm k cand_epoch cand_date cand_wnum cand_wday cand_dom_raw cand_dom
   local expected_date latest_file latest_date f bn rf rj
@@ -1409,7 +1423,7 @@ relay_refresh() {
     [ "$dm" -le "$sm" ] && dm=$((dm + 1440))
     expected_date=""
     k=0
-    while [ "$k" -le 31 ]; do
+    while [ "$k" -le 32 ]; do
       cand_epoch=$((LOCAL_EPOCH - k * 86400))
       cand_date="$(fmt_epoch "$cand_epoch" %Y-%m-%d)"
       cand_wnum="$(fmt_epoch "$cand_epoch" %u)"
@@ -1426,8 +1440,6 @@ relay_refresh() {
       k=$((k + 1))
     done
     [ -n "$expected_date" ] || continue
-    [ -f "$out_dir/$jid/$expected_date.md" ] && continue
-
     latest_file=""
     latest_date=""
     for f in "$out_dir/$jid"/[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9].md; do
@@ -1438,6 +1450,16 @@ relay_refresh() {
         latest_file="$f"
       fi
     done
+    rf="$out_dir/relay/$jid.md"
+    rj="$out_dir/relay/$jid.json"
+    if [ -n "$latest_date" ] && ! [ "$latest_date" \< "$expected_date" ]; then
+      # A result for the expected date (or a newer one) exists: the relay must say fresh.
+      [ "$dry" = 1 ] && continue
+      if [ "$(sed -n 1p "$rf" 2>/dev/null)" = "Status: fresh" ] && [ "$(sed -n 2p "$rf" 2>/dev/null)" = "Result-date: $latest_date" ]; then continue; fi
+      mkdir -p "$out_dir/relay"
+      relay_write_fresh "$jid" "$latest_date" "$latest_file"
+      continue
+    fi
     if [ "$dry" = 1 ]; then
       log "dry run: would mark $jid relay stale (expected $expected_date, result ${latest_date:-none})"
       continue
@@ -1457,7 +1479,7 @@ relay_refresh() {
     } > "$rf.tmp" && mv "$rf.tmp" "$rf"
     jq -n --arg j "$jid" --arg rd "${latest_date:-}" --arg ed "$expected_date" --arg f "${latest_file:-}" --argjson t "$now" \
       '{job:$j,status:"stale",result_date:(if $rd=="" then null else $rd end),expected_date:$ed,file:(if $f=="" then null else $f end),updated_at:$t}' > "$rj.tmp" && mv "$rj.tmp" "$rj"
-  done < <(jq -r '.jobs[] | select((.enabled // true) == true) | [.id, .slot, .cadence, (if has("day") and .day!=null then (.day|tostring) else "-" end), .deadline] | @tsv' "$SLOTS_FILE")
+  done < <(jq -r '.jobs[] | select((if has("enabled") then .enabled else true end) == true) | [.id, .slot, .cadence, (if has("day") and .day!=null then (.day|tostring) else "-" end), .deadline] | @tsv' "$SLOTS_FILE")
 }
 
 cmd_relay() {
@@ -1510,6 +1532,19 @@ submit_slot_flash() { # SLOT_NAME
       daily_record_event "$LOCAL_DATE" refused "$jid" "secret pattern" "$SCAN_HIT_LABEL"
       continue
     fi
+    if [ "$jkind" = summary ]; then
+      # The brief is sent to the provider too, so it gets the same scans.
+      drc=0
+      scan_deny "$sysf" || drc=$?
+      if [ "$drc" != 0 ]; then
+        daily_record_event "$LOCAL_DATE" refused "$jid" "deny pattern in brief" "$DENY_HIT_LABEL"
+        continue
+      fi
+      if ! scan_file "$sysf"; then
+        daily_record_event "$LOCAL_DATE" refused "$jid" "secret pattern in brief" "$SCAN_HIT_LABEL"
+        continue
+      fi
+    fi
     req_est=$(($(est_tokens "$inp") + $(est_tokens "$sysf") + 20))
     if ! allowed gemini-batch.budget summary "req_in_tokens=$req_est"; then
       log "$jid: input over per-request policy limit; refused" >&2
@@ -1527,7 +1562,7 @@ submit_slot_flash() { # SLOT_NAME
     [ "$req_est" -gt "$reqin" ] && reqin="$req_est"
     n=$((n + 1))
     accepted_jobs="$accepted_jobs $jid"
-  done < <(jq -r --arg s "$slot_name" '.jobs[] | select((.enabled // true) == true and .slot == $s) | [.id, .kind, .cadence, (if has("day") and .day!=null then (.day|tostring) else "-" end)] | @tsv' "$SLOTS_FILE")
+  done < <(jq -r --arg s "$slot_name" '.jobs[] | select((if has("enabled") then .enabled else true end) == true and .slot == $s) | [.id, .kind, .cadence, (if has("day") and .day!=null then (.day|tostring) else "-" end)] | @tsv' "$SLOTS_FILE")
 
   [ "$n" -gt 0 ] || { log "slot $slot_name: nothing to submit"; return 0; }
   verify_model summary "$(model_for summary)" || return 1
