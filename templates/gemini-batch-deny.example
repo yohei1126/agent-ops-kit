@@ -1,0 +1,9 @@
+# Consumer deny patterns for scripts/gemini-batch.sh slot runs.
+# Copy this file out of the checkout, add your own patterns, and point
+# GEMINI_BATCH_DENY_FILE at the copy.
+#
+# Format: label<TAB>POSIX-ERE per line. Blank lines and # comments are ignored.
+# Use POSIX ERE only (no PCRE extensions such as (?i)).
+# Never commit real employer names, internal project names, or personal identifiers.
+employer-name	[Ee]xample[ -]?[Cc]orp
+internal-project	[Pp]roject[ -]?[Pp]laceholder

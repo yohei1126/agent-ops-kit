@@ -185,10 +185,13 @@ gb-model-check	gemini-batch.model	gemini-4-argon	job=check	ALLOW	gbatch.allow.mo
 gb-model-eval	gemini-batch.model	gemini-4-argon	job=eval	ALLOW	gbatch.allow.model.eval
 gb-model-security	gemini-batch.model	gemini-3.8-flash	job=security	ALLOW	gbatch.allow.model.security
 gb-model-lessons	gemini-batch.model	gemini-3.8-flash	job=lessons	ALLOW	gbatch.allow.model.lessons
+gb-model-summary	gemini-batch.model	gemini-3.8-flash	job=summary	ALLOW	gbatch.allow.model.summary
 gb-model-check-flash	gemini-batch.model	gemini-3.8-flash	job=check	DENY	default.deny
 gb-model-security-argon	gemini-batch.model	gemini-4-argon	job=security	DENY	default.deny
+gb-model-summary-argon	gemini-batch.model	gemini-4-argon	job=summary	DENY	default.deny
 gb-model-eval-flash	gemini-batch.model	gemini-3.8-flash	job=eval	DENY	default.deny
 gb-budget-eval	gemini-batch.budget	eval	-	ALLOW	gbatch.allow.budget
+gb-budget-summary	gemini-batch.budget	summary	-	ALLOW	gbatch.allow.budget
 gb-model-null	gemini-batch.model	null	job=check	DENY	default.deny
 gb-model-empty	gemini-batch.model	-	job=check	DENY	default.deny
 gb-model-medium-suffix	gemini-batch.model	gemini-4-argon-medium	job=check	DENY	default.deny

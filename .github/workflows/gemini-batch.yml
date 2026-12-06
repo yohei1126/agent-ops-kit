@@ -23,15 +23,18 @@ jobs:
 
       - name: Check shell syntax
         run: |
-          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh; do
+          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh; do
             bash -n "$f"
           done
 
       - name: Run shellcheck
-        run: shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh
+        run: shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh
 
       - name: Run batch runner tests
         run: bash scripts/tests/test_gemini_batch.sh
+
+      - name: Run batch slot tests
+        run: bash scripts/tests/test_gemini_batch_slot.sh
 
   macos:
     name: gemini-batch-macos
@@ -43,9 +46,12 @@ jobs:
 
       - name: Check shell syntax with bash 3.2
         run: |
-          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh; do
+          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh; do
             /bin/bash -n "$f"
           done
 
       - name: Run batch runner tests with bash 3.2
         run: /bin/bash scripts/tests/test_gemini_batch.sh
+
+      - name: Run batch slot tests with bash 3.2
+        run: /bin/bash scripts/tests/test_gemini_batch_slot.sh
