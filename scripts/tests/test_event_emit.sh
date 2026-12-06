@@ -4,6 +4,7 @@
 # post-review-comment.sh. Fake binaries and temp file sinks only.
 # Bash 3.2 compatible. Builds secret-shaped strings at runtime by concatenation.
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 emit_lib="$repo_root/scripts/lib/event-emit.sh"
@@ -150,6 +151,25 @@ else
 fi
 host_written="$(jq -r '.host' "$direct_sink" 2>/dev/null || true)"
 expect_eq "$host_written" "myhostbad1" "helper sanitized short hostname"
+
+# Sourcing via relative path with CDPATH set must not corrupt _event_emit_dir or stdout.
+cdpath_kit="$work_tmp/cdpath-kit"
+mkdir -p "$cdpath_kit/scripts/lib" "$cdpath_kit/templates"
+cp "$emit_lib" "$cdpath_kit/scripts/lib/event-emit.sh"
+cp "$record_script" "$cdpath_kit/scripts/event-record.sh"
+cp "$repo_root/templates/event-record.schema.json" "$cdpath_kit/templates/event-record.schema.json"
+cdpath_sink="$work_tmp/cdpath.ndjson"
+rc=0
+# shellcheck disable=SC2016 # positional args expand inside child bash -c
+env CDPATH="$work_tmp" EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$cdpath_sink" /bin/bash -c '
+  set -euo pipefail
+  cd "$1"
+  . cdpath-kit/scripts/lib/event-emit.sh
+  event_emit job.started --actor bot --job job-cdpath
+' _ "$work_tmp" >"$off_out" 2>"$off_err" || rc=$?
+expect_status "helper relative source with CDPATH returns 0" "$rc" 0
+expect_eq "$(cat "$off_out")" "" "helper relative source with CDPATH keeps stdout empty"
+expect_line_count "$cdpath_sink" 1 "helper relative source with CDPATH wrote 1 line"
 
 # Refused secret record, sink failure, and missing jq never fail caller and emit at most 1 warning line.
 for fail_case in secret sink missing_jq; do

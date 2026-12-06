@@ -191,7 +191,10 @@ if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$emit_lib" ]; then
   . "$emit_lib"
   emit_job="fireworks-flex-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf '0')-$$"
   emit_start_s="$(date -u +%s 2>/dev/null || printf '0')"
-  event_emit job.started --actor fireworks-flex --job "$emit_job" --model "$model"
+  (
+    unset FIREWORKS_API_KEY
+    event_emit job.started --actor fireworks-flex --job "$emit_job" --model "$model"
+  )
   emit_started=1
 fi
 
@@ -217,7 +220,10 @@ emit_finish_or_stop() {
     emit_args[${#emit_args[@]}]="--output-tokens"
     emit_args[${#emit_args[@]}]="$emit_out_tokens"
   fi
-  event_emit "$kind" "${emit_args[@]}"
+  (
+    unset FIREWORKS_API_KEY
+    event_emit "$kind" "${emit_args[@]}"
+  )
   emit_started=0
 }
 
@@ -255,9 +261,21 @@ fi
 finish="$(jq -r '.choices[0].finish_reason // "none"' "$tmpd/response.json")"
 reasoning_tokens="$(jq -r '.usage.completion_tokens_details.reasoning_tokens // 0' "$tmpd/response.json")"
 completion_tokens="$(jq -r '.usage.completion_tokens // 0' "$tmpd/response.json")"
+sanitize_uint() {
+  (
+    LC_ALL=C
+    case "${1:-}" in
+      ''|*[!0-9]*|0[0-9]*) ;;
+      *) printf '%s' "$1" ;;
+    esac
+  )
+}
+
 if [ "$emit_started" = 1 ]; then
-  emit_in_tokens="$(jq -r '(.usage.prompt_tokens // .usage.input_tokens // empty) | if (type == "number") and (. >= 0) and (. == floor) then . else empty end' "$tmpd/response.json" 2>/dev/null || true)"
-  emit_out_tokens="$(jq -r '(.usage.completion_tokens // .usage.output_tokens // empty) | if (type == "number") and (. >= 0) and (. == floor) then . else empty end' "$tmpd/response.json" 2>/dev/null || true)"
+  emit_in_tokens="$(jq -r '(.usage.prompt_tokens // .usage.input_tokens // empty) | if (type == "number") and (. >= 0) and (. == floor) then floor else empty end' "$tmpd/response.json" 2>/dev/null || true)"
+  emit_out_tokens="$(jq -r '(.usage.completion_tokens // .usage.output_tokens // empty) | if (type == "number") and (. >= 0) and (. == floor) then floor else empty end' "$tmpd/response.json" 2>/dev/null || true)"
+  emit_in_tokens="$(sanitize_uint "$emit_in_tokens")"
+  emit_out_tokens="$(sanitize_uint "$emit_out_tokens")"
 fi
 jq -r '.choices[0].message.content // ""' "$tmpd/response.json" > "$tmpd/answer.txt"
 summary="finish_reason=$finish completion_tokens=$completion_tokens reasoning_tokens=$reasoning_tokens"

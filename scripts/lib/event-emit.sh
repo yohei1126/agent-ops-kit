@@ -17,7 +17,7 @@ if [ -n "${BASH_SOURCE[0]:-}" ]; then
       *) _event_emit_self="$(dirname -- "$_event_emit_self" 2>/dev/null || printf '.')/$_event_emit_target" ;;
     esac
   done
-  if _event_emit_dir="$(cd "$(dirname -- "$_event_emit_self" 2>/dev/null)/.." 2>/dev/null && pwd -P)"; then
+  if _event_emit_dir="$(CDPATH="" cd -- "$(dirname -- "$_event_emit_self" 2>/dev/null)/.." 2>/dev/null && pwd -P)"; then
     _event_emit_record="$_event_emit_dir/event-record.sh"
   fi
   unset _event_emit_self _event_emit_hops _event_emit_target _event_emit_dir

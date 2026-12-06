@@ -2,6 +2,7 @@
 # Tests for scripts/event-record.sh and templates/event-record.schema.json.
 # Bash 3.2 compatible. Builds secret-shaped strings at runtime by concatenation.
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 record_script="$repo_root/scripts/event-record.sh"

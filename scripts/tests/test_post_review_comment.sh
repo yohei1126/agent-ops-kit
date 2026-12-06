@@ -2,6 +2,7 @@
 # Tests for scripts/post-review-comment.sh.
 # Uses a fake gh on PATH. No network and no real repository.
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 check="$repo_root/scripts/post-review-comment.sh"
@@ -763,6 +764,43 @@ EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo 
 expect_status "26: missing jq preserves exit 0" 0
 expect_out_has "26: missing jq still prints comment URL" "https://github.example/pr/1#comment-1"
 check_path="$fake_bin:$PATH"
+
+# A failure inside the emission block still prints the URL and exits 0.
+reset_run
+good_body
+prc_broken_kit="$work_tmp/prc-broken-kit"
+mkdir -p "$prc_broken_kit/scripts/lib" "$prc_broken_kit/policy"
+cp "$check" "$prc_broken_kit/scripts/post-review-comment.sh"
+cp "$repo_root/scripts/policy-eval.sh" "$prc_broken_kit/scripts/policy-eval.sh"
+cp "$repo_root/scripts/lib/policy-eval.sh" "$prc_broken_kit/scripts/lib/policy-eval.sh"
+cp "$repo_root/policy/rules" "$prc_broken_kit/policy/rules"
+printf '#!/usr/bin/env bash\nprintf "stray stdout\\n"\nfalse\n' > "$prc_broken_kit/scripts/lib/event-emit.sh"
+out="$(run_check_env env EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" /bin/bash "$prc_broken_kit/scripts/post-review-comment.sh" --run "$run" --repo "$repo" --pr 7 2>"$err_file")"
+status=$?
+err="$(cat "$err_file")"
+expect_status "26: failure inside emission block preserves exit 0" 0
+if [ "$out" = "https://github.example/pr/1#comment-1" ]; then
+  ok "26: failure inside emission block leaves URL stdout intact"
+else
+  bad "26: failure inside emission block leaves URL stdout intact" "got: $out"
+fi
+
+# UTF-8 locale does not let non-ASCII letters slip into model or head fields.
+rm -f "$prc_sink"
+reset_run
+printf 'Model: Café (café/model-1)\nmodel-check-head: 0123456é\nReviewed the change.\n' > "$run/COMMENT.md"
+LC_ALL=en_US.UTF-8 EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$prc_sink" run_check --run "$run" --repo "$repo" --pr 7
+expect_status "26: UTF-8 locale with non-ASCII model/head exits 0" 0
+if /bin/bash "$repo_root/scripts/event-record.sh" validate "$prc_sink" >/dev/null 2>&1; then
+  ok "26: UTF-8 locale emitted event passes validate"
+else
+  bad "26: UTF-8 locale emitted event passes validate" "validation failed"
+fi
+if [ "$(jq -r '[.kind,.model,(.head // "none")] | join("|")' "$prc_sink")" = "model_check.posted|Caf-caf/model-1|none" ]; then
+  ok "26: UTF-8 locale sanitized non-ASCII model and rejected non-ASCII head"
+else
+  bad "26: UTF-8 locale sanitized non-ASCII model and rejected non-ASCII head" "$(cat "$prc_sink")"
+fi
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then

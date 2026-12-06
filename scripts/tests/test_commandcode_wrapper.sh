@@ -5,6 +5,7 @@
 # bounded, so a hang cannot wedge the suite. Bash 3.2 compatible.
 # shellcheck disable=SC2016 # awk programs and grep patterns in single quotes
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 wrapper="$repo_root/scripts/commandcode-wrapper.sh"
@@ -483,6 +484,129 @@ run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
   EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$cc_fail_exec" XDG_STATE_HOME="$cc_unwritable" \
   "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
 expect_status "10: failing sink preserves exit 0" 0
+
+printf 'not valid json\n' >"$ctl/run-out"
+run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$cc_fail_exec" XDG_STATE_HOME="$cc_unwritable" \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$work_tmp/review-fail-sink.md"
+expect_status "10: failing sink preserves exit 1" 1
+
+# Fake exec sink must never see COMMAND_CODE_API_KEY in its environment.
+{
+  jq -cn --arg m "$pinned" '{type: "event", event: {type: "model_request_start", model: $m}}'
+  jq -cn --rawfile t "$review_text" '{type: "result", finalText: $t}'
+} >"$ctl/run-out"
+cc_env_sink="$work_tmp/cc-env-sink.sh"
+cc_env_dump="$work_tmp/cc-env-keys"
+cc_sink_seen="$work_tmp/cc-sink-events.ndjson"
+cat >"$cc_env_sink" <<EOF
+#!/usr/bin/env bash
+if [ "\${COMMAND_CODE_API_KEY+set}" = "set" ]; then
+  printf 'KEY_PRESENT\n' >> "$cc_env_dump"
+else
+  printf 'KEY_ABSENT\n' >> "$cc_env_dump"
+fi
+cat >> "$cc_sink_seen"
+EOF
+chmod +x "$cc_env_sink"
+run_bounded 60 env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$cc_env_sink" \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
+expect_status "10: wrapper with exec sink exits 0" 0
+expect_eq "10: exec sink ran twice without COMMAND_CODE_API_KEY" "KEY_ABSENT KEY_ABSENT" \
+  "$(tr '\n' ' ' < "$cc_env_dump" | sed 's/ $//')"
+
+# With emission on, INT and TERM are forwarded to the child adapter, waited on, and emit job.stopped cancelled.
+sig_kit="$work_tmp/sig-kit"
+mkdir -p "$sig_kit/scripts/lib" "$sig_kit/scripts/agents/goat" "$sig_kit/templates"
+cp "$wrapper" "$sig_kit/scripts/commandcode-wrapper.sh"
+cp "$repo_root/scripts/lib/event-emit.sh" "$sig_kit/scripts/lib/event-emit.sh"
+cp "$repo_root/scripts/event-record.sh" "$sig_kit/scripts/event-record.sh"
+cp "$repo_root/templates/event-record.schema.json" "$sig_kit/templates/event-record.schema.json"
+cat >"$sig_kit/scripts/agents/goat/run" <<'EOF'
+#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --) shift; break ;;
+    *) shift ;;
+  esac
+done
+ready_file="$1"
+got_file="$2"
+exit_mode="$3"
+if [ "$exit_mode" = "uncaught-int" ]; then
+  : > "$ready_file"
+  sleep 15
+  exit 0
+fi
+trap 'printf "INT\n" > "$got_file"; exit 130' INT
+trap 'printf "TERM\n" > "$got_file"; exit 17' TERM
+: > "$ready_file"
+sig_loops=0
+while [ "$sig_loops" -lt 15 ]; do
+  sleep 1
+  sig_loops=$((sig_loops + 1))
+done
+EOF
+chmod +x "$sig_kit/scripts/agents/goat/run"
+
+for sig_case in "TERM|trap-term|TERM|17" "INT|trap-int|INT|130" "INT|uncaught-int||130"; do
+  sig_name="${sig_case%%|*}"
+  sig_rest="${sig_case#*|}"
+  sig_mode="${sig_rest%%|*}"
+  sig_rest="${sig_rest#*|}"
+  sig_want_got="${sig_rest%%|*}"
+  sig_want_rc="${sig_rest#*|}"
+
+  sig_ready="$work_tmp/sig-ready-$sig_mode"
+  sig_got="$work_tmp/sig-got-$sig_mode"
+  sig_sink="$work_tmp/sig-sink-$sig_mode.ndjson"
+  rm -f "$sig_ready" "$sig_got" "$sig_sink"
+
+  set -m 2>/dev/null || true
+  env GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+    EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$sig_sink" \
+    "$sig_kit/scripts/commandcode-wrapper.sh" --mode review --model "$pinned" -- \
+    "$sig_ready" "$sig_got" "$sig_mode" >"$work_tmp/sig-out-$sig_mode" 2>"$work_tmp/sig-err-$sig_mode" &
+  sig_wrap_pid=$!
+  set +m 2>/dev/null || true
+
+  sig_wait=0
+  while [ ! -f "$sig_ready" ] && [ "$sig_wait" -lt 100 ]; do
+    sleep 0.1
+    sig_wait=$((sig_wait + 1))
+  done
+  kill -s "$sig_name" "$sig_wrap_pid" 2>/dev/null || true
+
+  status=0
+  bounded_killed=0
+  sig_finish_wait=0
+  while kill -0 "$sig_wrap_pid" 2>/dev/null; do
+    if [ "$sig_finish_wait" -ge 100 ]; then
+      kill -9 "$sig_wrap_pid" 2>/dev/null || true
+      bounded_killed=1
+      break
+    fi
+    sleep 0.1
+    sig_finish_wait=$((sig_finish_wait + 1))
+  done
+  wait "$sig_wrap_pid" 2>/dev/null || status=$?
+  out="$(cat "$work_tmp/sig-out-$sig_mode" 2>/dev/null || true)"
+  err="$(cat "$work_tmp/sig-err-$sig_mode" 2>/dev/null || true)"
+  expect_status "10: $sig_mode forwards $sig_name and exits $sig_want_rc" "$sig_want_rc"
+  if [ -n "$sig_want_got" ]; then
+    expect_eq "10: $sig_mode adapter received $sig_want_got" "$sig_want_got" "$(cat "$sig_got" 2>/dev/null || true)"
+  fi
+  expect_eq "10: $sig_mode emits job.started and job.stopped" "job.started,job.stopped" \
+    "$(jq -rs 'map(.kind) | join(",")' "$sig_sink" 2>/dev/null || true)"
+  expect_eq "10: $sig_mode job.stopped has reason=cancelled" "cancelled" \
+    "$(jq -rs '.[1].reason // ""' "$sig_sink" 2>/dev/null || true)"
+  if /bin/bash "$repo_root/scripts/event-record.sh" validate "$sig_sink" >/dev/null 2>&1; then
+    ok "10: $sig_mode events pass validate"
+  else
+    bad "10: $sig_mode events pass validate" "validation failed"
+  fi
+done
 
 # Missing jq preserves exit 127.
 run_bounded 15 env PATH="$nojq_bin" GOAT_CMD="$stub" EVENT_STREAM_EMIT=1 \

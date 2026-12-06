@@ -4,6 +4,7 @@
 # The checks pipe a condition into check() through $?, on purpose.
 # shellcheck disable=SC2319,SC2181,SC2015
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 ff="$repo_root/scripts/fireworks-flex.sh"
@@ -274,6 +275,37 @@ MOCK_CODE=429 EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file
 body "$ok_body"
 EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$ff_fail_exec" XDG_STATE_HOME="$ff_unwritable" run --prompt-file "$work/prompt.txt" --out "$out"
 [ "$rc" = 0 ]; check "failing sink preserves exit 0" "$?"
+
+# Fake exec sink must never see FIREWORKS_API_KEY in its environment.
+ff_env_sink="$work/ff-env-sink.sh"
+ff_env_dump="$work/ff-env-keys"
+ff_env_events="$work/ff-env-events.ndjson"
+cat > "$ff_env_sink" <<EOF
+#!/usr/bin/env bash
+if [ "\${FIREWORKS_API_KEY+set}" = "set" ]; then
+  printf 'KEY_PRESENT\n' >> "$ff_env_dump"
+else
+  printf 'KEY_ABSENT\n' >> "$ff_env_dump"
+fi
+cat >> "$ff_env_events"
+EOF
+chmod +x "$ff_env_sink"
+body "$ok_body"
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="exec:$ff_env_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ "$(tr '\n' ' ' < "$ff_env_dump" | sed 's/ $//')" = "KEY_ABSENT KEY_ABSENT" ]; check "exec sink never sees FIREWORKS_API_KEY" "$?"
+
+# Integral float and scientific-notation token counts are floored; non-digits or non-integers are dropped.
+rm -f "$ff_sink"
+body '{"choices":[{"message":{"content":"Verdict: PASS"},"finish_reason":"stop"}],"usage":{"prompt_tokens":150.0,"completion_tokens":1e3}}'
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ "$(jq -rs '.[1].usage.input_tokens|tostring' "$ff_sink")" = "150" ] && [ "$(jq -rs '.[1].usage.output_tokens|tostring' "$ff_sink")" = "1000" ]; check "integral float and scientific token counts are floored" "$?"
+/bin/bash "$repo_root/scripts/event-record.sh" validate "$ff_sink" >/dev/null 2>&1; check "floored token events validate cleanly" "$?"
+
+rm -f "$ff_sink"
+body '{"choices":[{"message":{"content":"Verdict: PASS"},"finish_reason":"stop"}],"usage":{"prompt_tokens":12.5,"completion_tokens":1e30}}'
+EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$ff_sink" run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ "$(jq -rs '.[1].usage // "none"' "$ff_sink")" = "none" ]; check "non-integral and scientific-overflow token counts are dropped" "$?"
+/bin/bash "$repo_root/scripts/event-record.sh" validate "$ff_sink" >/dev/null 2>&1; check "dropped token event validates cleanly" "$?"
 
 ff_nojq_bin="$work/nojq-bin"
 mkdir -p "$ff_nojq_bin"

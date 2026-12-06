@@ -6,6 +6,7 @@
 # A copied scripts tree gives the test stub adapters. A stub `agy` is first on
 # PATH and the test asserts it resolves before any launch; no real agent runs.
 set -u
+unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 launcher="$repo_root/scripts/agent-launch.sh"
@@ -928,6 +929,41 @@ if [ ! -e "$emit_sink" ]; then
   ok "26: issue hand-off writes no job.started event"
 else
   bad "26: issue hand-off writes no job.started event" "event file created"
+fi
+
+TEST_CONFIG="$valid_config"
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --validate 2>"$work_tmp/err-emit-validate")"
+status=$?
+expect_status "26: --validate with emission on exits 0" 0
+if [ ! -e "$emit_sink" ]; then
+  ok "26: --validate writes no event"
+else
+  bad "26: --validate writes no event" "event file created"
+fi
+
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --list 2>"$work_tmp/err-emit-list")"
+status=$?
+expect_status "26: --list with emission on exits 0" 0
+if [ ! -e "$emit_sink" ]; then
+  ok "26: --list writes no event"
+else
+  bad "26: --list writes no event" "event file created"
+fi
+
+TEST_CONFIG="$handoff_config"
+out="$(AGENT_OPS_KIT_CONFIG="$TEST_CONFIG" HOME="$test_home" PATH="$test_path" \
+  EVENT_STREAM_EMIT=1 EVENT_STREAM_SINK="$emit_sink" \
+  /bin/bash "$kit/scripts/agent-launch.sh" --lane nullmodel --as bot -- repo brief 2>"$work_tmp/err-emit-refusal")"
+status=$?
+expect_status "26: policy refusal (null model) with emission on exits 2" 2
+if [ ! -e "$emit_sink" ]; then
+  ok "26: policy refusal writes no event"
+else
+  bad "26: policy refusal writes no event" "event file created"
 fi
 
 TEST_CONFIG="$valid_config"
