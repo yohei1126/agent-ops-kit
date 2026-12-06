@@ -282,7 +282,7 @@ if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$repo_root/scripts/lib/event-emit
   . "$repo_root/scripts/lib/event-emit.sh"
   emit_job="commandcode-wrapper-$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf '0')-$$"
   emit_start_s="$(date -u +%s 2>/dev/null || printf '0')"
-  event_emit job.started --actor commandcode-wrapper --agent goat \
+  event_emit job.started --actor commandcode-wrapper --agent commandcode \
     --job "$emit_job" --model "$model"
   cc_run_rc=0
   env -u COMMAND_CODE_API_KEY "$adapter" --auth login \
@@ -293,7 +293,7 @@ if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$repo_root/scripts/lib/event-emit
     emit_dur_s=0
   fi
   if [ "$cc_run_rc" -eq 0 ]; then
-    event_emit job.finished --actor commandcode-wrapper --agent goat \
+    event_emit job.finished --actor commandcode-wrapper --agent commandcode \
       --job "$emit_job" --model "$model" --outcome ok --duration-s "$emit_dur_s"
   else
     case "$cc_run_rc" in
@@ -302,7 +302,7 @@ if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$repo_root/scripts/lib/event-emit
       130|143) emit_reason="cancelled" ;;
       *) emit_reason="provider-error" ;;
     esac
-    event_emit job.stopped --actor commandcode-wrapper --agent goat \
+    event_emit job.stopped --actor commandcode-wrapper --agent commandcode \
       --job "$emit_job" --model "$model" --outcome failed \
       --reason "$emit_reason" --duration-s "$emit_dur_s"
   fi
