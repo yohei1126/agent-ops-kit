@@ -270,11 +270,27 @@ public allowlisted repositories only (rules in [`../policy/rules`](../policy/rul
 and shares the monthly budget via `reserve`/`settle`/`release`/`import`; see `--help`.
 A consumer evaluation run reserves with `--job eval` (Argon, shared caps, not counted as `check`).
 
-Gemini Batch runs in production from a scheduled routine on the box, which calls
-`scripts/gemini-batch.sh run`. The workflow `.github/workflows/gemini-batch.yml`
-only tests the script with a fake `gh` and a fake `curl` on Linux and macOS
-bash 3.2; it never calls the provider, and no production run happens in
-Actions. Moving the production run to Actions is a separate decision.
+The consumer's scheduler (a GitHub Actions schedule or a box timer) runs
+`scripts/gemini-batch.sh slot --slot <name>` twice a day. Because a Gemini
+batch is bound to one model, each slot run submits at most one batch per model:
+one Argon batch for all pending model checks, and one Flash batch for every
+summary-type job due in that slot (daily jobs pinned to that slot, matching
+weekly jobs, and matching monthly jobs). Two consumer config files drive `slot`:
+`GEMINI_BATCH_SLOTS_FILE` (copied from
+[`../templates/gemini-batch-slots.example.json`](../templates/gemini-batch-slots.example.json))
+defines the timezone offset, latency window, slots, jobs, and an `excluded` list
+for private personal inputs that are never sent to a provider;
+`GEMINI_BATCH_DENY_FILE` (copied from
+[`../templates/gemini-batch-deny.example`](../templates/gemini-batch-deny.example))
+holds POSIX ERE deny patterns checked per request alongside the secret scan.
+Use `plan` to validate the slot config without network calls or state locks.
+Finished slot jobs write per-date files plus `relay/<job>.md` and
+`relay/<job>.json` (`Status: fresh` or `Status: stale` with `Expected-date`
+and `Result-date` once a deadline passes, refreshed by `slot` or `relay`) so a
+chat agent only forwards results. Per-day records under `daily/<YYYY-MM-DD>.json`
+(printed by `day`) track requests, tokens, cost, refusals, and skips. The
+workflow `.github/workflows/gemini-batch.yml` only tests the script with a fake
+`gh` and a fake `curl` on Linux and macOS bash 3.2; it never calls the provider.
 
 The monthly caps are the consumer's own values; kit ships none. Copy
 [`../templates/gemini-batch-budget.example`](../templates/gemini-batch-budget.example)

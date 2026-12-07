@@ -1,0 +1,32 @@
+{
+  "utc_offset_minutes": 480,
+  "latency_window_minutes": 120,
+  "slots": {
+    "morning": "06:00",
+    "evening": "18:00"
+  },
+  "jobs": [
+    {
+      "id": "security",
+      "kind": "security",
+      "slot": "morning",
+      "cadence": "weekly",
+      "day": "wed",
+      "deadline": "12:00"
+    },
+    {
+      "id": "lessons",
+      "kind": "lessons",
+      "slot": "evening",
+      "cadence": "weekly",
+      "day": "sun",
+      "deadline": "09:00"
+    }
+  ],
+  "excluded": [
+    {
+      "id": "example-excluded",
+      "reason": "private personal inputs; never sent to a provider"
+    }
+  ]
+}
