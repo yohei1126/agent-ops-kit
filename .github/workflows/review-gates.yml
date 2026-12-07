@@ -28,7 +28,8 @@ jobs:
             scripts/tests/test_review_ready.sh scripts/tests/test_review_citations.sh \
             scripts/tests/test_model_check_fresh.sh \
             scripts/lib/checkable-pr.sh scripts/tests/test_checkable_pr.sh \
-            scripts/tests/test_review_preflight_launch.sh; do
+            scripts/tests/test_review_preflight_launch.sh \
+            scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh; do
             bash -n "$f"
           done
 
@@ -41,6 +42,7 @@ jobs:
           scripts/tests/test_model_check_fresh.sh
           scripts/lib/checkable-pr.sh scripts/tests/test_checkable_pr.sh
           scripts/tests/test_review_preflight_launch.sh
+          scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh
 
       - name: Run review gate tests
         run: |
@@ -49,6 +51,7 @@ jobs:
           bash scripts/tests/test_model_check_fresh.sh
           bash scripts/tests/test_checkable_pr.sh
           bash scripts/tests/test_review_preflight_launch.sh
+          bash scripts/tests/test_agy_label_launch.sh
 
   macos:
     name: review-gates-macos
@@ -66,7 +69,8 @@ jobs:
             scripts/tests/test_review_citations.sh \
             scripts/tests/test_model_check_fresh.sh \
             scripts/lib/checkable-pr.sh scripts/tests/test_checkable_pr.sh \
-            scripts/tests/test_review_preflight_launch.sh; do
+            scripts/tests/test_review_preflight_launch.sh \
+            scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh; do
             /bin/bash -n "$f"
           done
 
@@ -77,3 +81,4 @@ jobs:
           /bin/bash scripts/tests/test_model_check_fresh.sh
           /bin/bash scripts/tests/test_checkable_pr.sh
           /bin/bash scripts/tests/test_review_preflight_launch.sh
+          /bin/bash scripts/tests/test_agy_label_launch.sh

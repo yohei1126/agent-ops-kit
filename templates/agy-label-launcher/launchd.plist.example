@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent for scripts/agy-label-launch.sh. Copy to
+  ~/Library/LaunchAgents/CHANGE_ME_LABEL.plist, replace each CHANGE_ME, then
+  load it with launchctl bootstrap gui/$(id -u) <that file>.
+  StartInterval is in seconds (600 = every 10 minutes); each launch handles at
+  most one Issue.
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>CHANGE_ME_LABEL</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>CHANGE_ME_HOME/.agent-ops/bin/agy-label-launcher-wrapper.sh</string>
+  </array>
+  <key>StartInterval</key>
+  <integer>600</integer>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>CHANGE_ME_HOME/.agent-ops/agy-label/launchd.out</string>
+  <key>StandardErrorPath</key>
+  <string>CHANGE_ME_HOME/.agent-ops/agy-label/launchd.err</string>
+</dict>
+</plist>

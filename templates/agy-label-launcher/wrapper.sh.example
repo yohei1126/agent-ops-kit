@@ -1,0 +1,23 @@
+#!/bin/bash
+# Machine-local config for scripts/agy-label-launch.sh. Copy this file outside
+# every repository (for example ~/.agent-ops/bin/agy-label-launcher-wrapper.sh),
+# replace each CHANGE_ME, and chmod 700 it. Never commit the filled-in copy.
+#
+# KIT_DIR is a separate checkout of this kit at a reviewed commit. Keep it
+# outside WORK_ROOT: agy may write under WORK_ROOT, and the launcher refuses to
+# run from there.
+KIT_DIR="CHANGE_ME_KIT_CHECKOUT"
+
+export ALLOWED_ACTORS="CHANGE_ME_LOGIN"
+export POLL_TOKEN_FILE="$HOME/.agent-ops/tokens/poll.token"
+export WRITE_TOKEN_FILE="$HOME/.agent-ops/tokens/write.token"
+export GIT_AUTHOR_NAME="CHANGE_ME_NAME"
+export GIT_AUTHOR_EMAIL="CHANGE_ME_EMAIL"
+# Optional; the launcher defaults are shown.
+# export LABEL="agent:agy"
+# export WORK_ROOT="$HOME/agy-work"
+# export STATE_DIR="$HOME/.agent-ops/agy-label"
+# export PRINT_TIMEOUT_MINUTES=45
+# export AGY_MODEL=""
+
+exec /bin/bash "$KIT_DIR/scripts/agy-label-launch.sh" CHANGE_ME_OWNER/CHANGE_ME_REPO

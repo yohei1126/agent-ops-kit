@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "allow": [
+      "write_file(@RUN_DIR@)",
+      "command(ls)",
+      "command(cat)",
+      "command(head)",
+      "command(rg)",
+      "command(find)",
+      "command(wc)",
+      "command(pwd)",
+      "command(git -C @RUN_DIR@ status)",
+      "command(git -C @RUN_DIR@ diff)",
+      "command(git -C @RUN_DIR@ log)",
+      "command(bash @RUN_DIR@/scripts/tests)"
+    ]
+  }
+}
