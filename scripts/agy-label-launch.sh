@@ -256,12 +256,14 @@ in_list() {
 launch_issue() {
   local n="$1" eid="$2" actor="$3" title_file="$4" body_file="$5"
   local run_id run_dir base wt branch title gitfile_before wt_real
-  local settings prompt notes_src notes start secs status bad staged pr_url
+  local settings prompt notes_src notes start secs status bad pr_url
   local agy_path forbidden_re origin_url push_url
 
   branch="agent/issue-$n"
   [ "$branch" != "$BASE_BRANCH" ] || { log "#$n error: branch equals base"; exit 1; }
-  title="$(tr -d '[:cntrl:]' <"$title_file" | cut -c1-100)"
+  # No "#" or at sign from the untrusted title: a "Closes #M" in the commit
+  # message could close another Issue on merge.
+  title="$(tr -d '[:cntrl:]#@`' <"$title_file" | cut -c1-100)"
   base="$WORK_ROOT/$repo_name"
   wt="$WORK_ROOT/$repo_name-issue-$n"
 
@@ -422,18 +424,34 @@ launch_issue() {
   fi
   rm -rf "$wt/.agy-issue"
 
-  wt_git() { git -C "$wt" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"; }
-  if [ -z "$(wt_git status --porcelain --untracked-files=all)" ]; then
+  # Git in a tree agy wrote: no hooks, no fsmonitor, no external diff, no
+  # submodule recursion. Repository config lives in the base clone, outside
+  # agy's write root.
+  wt_git() {
+    git -C "$wt" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
+      -c core.untrackedCache=false -c diff.external= -c submodule.recurse=false \
+      -c core.quotepath=off "$@"
+  }
+  if [ -z "$(wt_git status --porcelain --untracked-files=all --ignore-submodules=all)" ]; then
     log "#$n no changes made; worktree kept at $wt"
     record "$n" "$eid" no-change
     exit 0
   fi
   wt_git add -A
-  staged="$(wt_git -c core.quotepath=on diff --cached --name-only)"
-  forbidden_re='(^|/)\.github(/|$)|(^|/)\.git(/|$)|(^|/)\.gitmodules$|(^|/)\.env|(^|/)\.agy-issue(/|$)|[Ss][Ee][Cc][Rr][Ee][Tt]|\.pem$|\.key$|\.p12$'
-  bad="$(printf '%s\n' "$staged" | grep -E -- "$forbidden_re" || true)"
+  wt_git diff --cached --name-only -z --no-renames >"$scratch/staged.z"
+  tr '\0' '\n' <"$scratch/staged.z" >"$scratch/staged.txt"
+  forbidden_re='(^|/)\.github(/|$)|(^|/)\.git(/|$)|(^|/)\.gitmodules$|(^|/)\.gitattributes$|(^|/)\.env|(^|/)\.agy-issue(/|$)|[Ss][Ee][Cc][Rr][Ee][Tt]|\.pem$|\.key$|\.p12$'
+  bad="$(grep -E -- "$forbidden_re" "$scratch/staged.txt" || true)"
   if [ -z "$bad" ] && [ -n "$forbidden_extra" ]; then
-    bad="$(printf '%s\n' "$staged" | grep -E -- "$forbidden_extra" || true)"
+    bad="$(grep -E -- "$forbidden_extra" "$scratch/staged.txt" || true)"
+  fi
+  # A newline or other control character in a path could hide a match.
+  if [ -z "$bad" ] && [ "$(tr -d '\0' <"$scratch/staged.z" | tr -dc '[:cntrl:]' | wc -c | tr -d ' ')" != 0 ]; then
+    bad="a path with a control character"
+  fi
+  # A gitlink (nested repository) is never committed.
+  if [ -z "$bad" ] && wt_git ls-files -s | awk '$1 == "160000" { found = 1 } END { exit found ? 0 : 1 }'; then
+    bad="a nested repository (gitlink)"
   fi
   if [ -n "$bad" ]; then
     wt_git reset -q
@@ -452,7 +470,7 @@ launch_issue() {
     printf 'Closes #%s\n\n## Agent notes\n\n' "$n"
     if [ -s "$notes" ]; then
       printf 'Reported by agy (untrusted text, shown as a code block):\n\n```text\n'
-      sed -e 's/```/'"'''"'/g' -e 's/@/(at)/g' "$notes"
+      tr '`' "'" <"$notes" | sed -e 's/@/(at)/g'
       printf '\n```\n'
     else
       printf -- '- Instruction files and skills opened: not reported.\n'

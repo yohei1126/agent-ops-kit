@@ -108,6 +108,18 @@ case "$mode" in
     printf '{"status":"SUCCESS"}\n'
     ;;
   error) printf '{"status":"ERROR"}\n' ;;
+  gitlink)
+    mkdir -p "$PWD/vendored"
+    git -C "$PWD/vendored" init -q
+    printf 'x\n' >"$PWD/vendored/x.txt"
+    git -C "$PWD/vendored" add x.txt
+    git -C "$PWD/vendored" -c user.name=t -c user.email=t@example.invalid commit -q -m x
+    printf '{"status":"SUCCESS"}\n'
+    ;;
+  unicode)
+    printf 'k\n' >"$PWD/caf$(printf '\303\251').pem"
+    printf '{"status":"SUCCESS"}\n'
+    ;;
 esac
 SH
 chmod +x "$fake_bin/agy"
@@ -154,7 +166,7 @@ reset_case() {
 # add_issue <n> <body> [lastEditedAt]
 add_issue() {
   jq -n --arg b "$2" --arg e "${3:-}" \
-    '{data: {repository: {issue: {state: "OPEN", title: "Fix a thing", body: $b,
+    '{data: {repository: {issue: {state: "OPEN", title: ($ENV.ISSUE_TITLE // "Fix a thing"), body: $b,
       createdAt: "2026-11-01T00:00:00Z",
       lastEditedAt: (if $e == "" then null else $e end)}}}}' >"$GH_FIXTURES/issue-$1.json"
   jq --argjson n "$1" '. + [{number: $n, title: "Fix a thing"}]' "$GH_FIXTURES/issues.json" \
@@ -250,7 +262,7 @@ check "label at creation starts no agy" [ "$(agy_runs)" = 0 ]
 
 # 6. Happy path, one Issue per launch, PR #50 does not count as #5.
 reset_case
-add_issue 5 "$good_body" "2026-11-30T00:00:00Z"
+ISSUE_TITLE="Fix #12 for @x" add_issue 5 "$good_body" "2026-11-30T00:00:00Z"
 label_events 5 "[$(ev 90 labeled mallory 2026-11-29T00:00:00Z),$(ev 101 labeled maint 2026-12-01T00:00:00Z)]"
 add_issue 9 "$good_body"
 label_events 9 "[$(ev 109 labeled maint 2026-12-01T00:00:00Z)]"
@@ -291,6 +303,9 @@ check "PR body closes the Issue" grep -qx "Closes #5" "$GH_FIXTURES/pr-body.md"
 check "PR body has Agent notes" grep -qx "## Agent notes" "$GH_FIXTURES/pr-body.md"
 check "PR body has no @" lacks "$GH_FIXTURES/pr-body.md" "@"
 check "agent notes stay inside one code block" [ "$(grep -c '^```' "$GH_FIXTURES/pr-body.md")" = 2 ]
+check "agent notes carry no backticks of their own" [ "$(tr -cd '`' <"$GH_FIXTURES/pr-body.md" | wc -c | tr -d ' ')" = 6 ]
+check "commit message drops # and at sign from the title" \
+  [ "$(git --git-dir="$remote" log -1 --format=%s agent/issue-5)" = "Resolve #5: Fix 12 for x" ]
 check "no label, comment, ready, merge or edit calls" \
   [ -z "$(grep -E 'ARGS=(issue|pr) (edit|comment|ready|merge)|labels/|/comments' "$GH_LOG")" ]
 
@@ -310,7 +325,7 @@ run_launcher
 check "relabel by allowed actor launches" has "$state" "$(printf 'acme/kit\t5\t103\tdone')"
 
 # 9. Forbidden paths, brief folder, .git file, bad status, no change.
-for mode in forbidden brief gitfile error nochange; do
+for mode in forbidden brief gitfile error nochange gitlink unicode; do
   reset_case
   add_issue 5 "$good_body"
   label_events 5 "[$(ev 101 labeled maint 2026-12-01T00:00:00Z)]"
@@ -322,6 +337,8 @@ for mode in forbidden brief gitfile error nochange; do
     gitfile) want=refused-gitfile-changed; code=1 ;;
     error) want=error-agy-status-ERROR; code=1 ;;
     nochange) want=no-change; code=0 ;;
+    gitlink) want=refused-forbidden-paths; code=1 ;;
+    unicode) want=refused-forbidden-paths; code=1 ;;
   esac
   check "$mode: exit $code" [ "$status" -eq "$code" ]
   check "$mode: recorded $want" has "$state" "$(printf '\t101\t%s\t' "$want")"

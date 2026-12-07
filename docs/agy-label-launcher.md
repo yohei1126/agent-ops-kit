@@ -58,14 +58,18 @@ number, and should keep its own record of that approval.
 7. Requires JSON `status` `SUCCESS` (a soft-denied tool still exits 0), an
    unchanged worktree `.git` file, and at least one change. It removes
    `.agy-issue/`, stages, and refuses the change when a staged path matches
-   `.github/`, `.git`, `.gitmodules`, `.env`, `secret`, `.pem`, `.key`, `.p12`
-   or `AGY_LABEL_FORBIDDEN_EXTRA_RE`.
-8. Commits with hooks and fsmonitor disabled, pushes only
+   `.github/`, `.git`, `.gitmodules`, `.gitattributes`, `.env`, `secret`,
+   `.pem`, `.key`, `.p12` or `AGY_LABEL_FORBIDDEN_EXTRA_RE`, holds a control
+   character, or is a nested repository (gitlink).
+8. Commits with hooks, fsmonitor, external diff and submodule recursion
+   disabled, with `#`, backticks and at signs removed from the Issue title in
+   the commit message and PR title, pushes only
    `agent/issue-N` with the write token, and opens a draft pull request with
    `Closes #N` and an `## Agent notes` section. agy's three notes (instruction
    files and skills opened, text ignored or in the way, rules a lint or test
-   could replace) are shown in a code block with `@` removed, so they cannot
-   mention anyone or close other Issues.
+   could replace) are shown in a code block with backticks and at signs
+   replaced, so they cannot leave the block, mention anyone or close other
+   Issues.
 
 The launcher never edits labels, never comments, never marks a pull request
 ready, never merges and never pushes to the base branch. On an error it keeps
