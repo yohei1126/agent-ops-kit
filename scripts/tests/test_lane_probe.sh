@@ -58,7 +58,7 @@ set -u
 printf 'PROBE %s\n' "$2" >>"$PROBE_TEST_RECORD"
 case "$2" in
   pass | pass-*) exit 0 ;;
-  empty | truncated | quota | credit | auth | timeout | provider-error)
+  empty | quota | credit | auth | timeout | provider-error)
     printf '%s\n' "$2" >&2
     exit 1
     ;;
@@ -144,7 +144,7 @@ expect_status "probe pass launches" 0
 expect_record_line "probe pass called the selected model" "$record" "PROBE pass"
 expect_has "probe pass reaches the adapter" "$out" "ADAPTER_OK"
 
-for reason in empty truncated quota credit; do
+for reason in empty quota credit; do
   make_lane "fall-$reason" 1 "[{\"agent\":\"one\",\"model\":\"$reason\",\"model_name\":\"Failure\"},{\"agent\":\"two\",\"model\":\"pass-second\",\"model_name\":\"Second\"}]"
   run_launch "fall-$reason" --lane case --as bot -- repo brief
   expect_status "$reason failure falls through" 0
@@ -171,14 +171,14 @@ run_launch eligibility --lane case --as bot -- repo brief
 expect_status "fallback preserves static eligibility" 0
 expect_eq "ineligible entries are not probed" "$(grep '^PROBE' "$record")" "PROBE pass-second"
 
-make_lane all-fail 1 '[{"agent":"one","model":"empty","model_name":"Empty"},{"agent":"two","model":"truncated","model_name":"Truncated"},{"agent":"one","model":"quota","model_name":"Quota"},{"agent":"two","model":"credit","model_name":"Credit"},{"agent":"absent","model":"unavailable","model_name":"Unavailable"},{"agent":"one","model":"auth","model_name":"Auth"},{"agent":"two","model":"timeout","model_name":"Timeout"},{"agent":"one","model":"provider-error","model_name":"Provider"}]'
+make_lane all-fail 1 '[{"agent":"one","model":"empty","model_name":"Empty"},{"agent":"two","model":"timeout","model_name":"Timeout"},{"agent":"one","model":"quota","model_name":"Quota"},{"agent":"two","model":"credit","model_name":"Credit"},{"agent":"absent","model":"unavailable","model_name":"Unavailable"},{"agent":"one","model":"auth","model_name":"Auth"},{"agent":"two","model":"timeout","model_name":"Timeout"},{"agent":"one","model":"provider-error","model_name":"Provider"}]'
 run_launch all-fail --lane case --as bot -- repo brief
 expect_status "all failed probes refuse the launch" 1
 expect_not_has "all failed probes start no adapter" "$(cat "$record")" "RUN"
 index=1
 for expected in \
   'one empty empty' \
-  'two truncated truncated' \
+  'two timeout timeout' \
   'one quota quota' \
   'two credit credit' \
   'absent unavailable no-probe' \
@@ -259,7 +259,7 @@ expect_reason "Command Code credit diagnostic" credit
 reset_cc
 printf '8\n' >"$cc_ctl/exit"
 run_cc_with_controls
-expect_reason "Command Code turn cap is truncated" truncated
+expect_reason "Command Code turn cap (exit 8) is a non-zero exit" provider-error
 reset_cc
 printf '401 unauthorized\n' >"$cc_ctl/stderr"
 printf '1\n' >"$cc_ctl/exit"

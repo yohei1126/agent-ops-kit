@@ -83,7 +83,7 @@ lane_probe_select() {
     fi
 
     case "$reason" in
-      empty | truncated | quota | credit | auth | timeout | provider-error | no-probe) ;;
+      empty | quota | credit | auth | timeout | provider-error | no-probe) ;;
       *) reason="provider-error" ;;
     esac
     printf 'agent-launch: lane %s entry %s (agent %s, model %s) probe: %s\n' \

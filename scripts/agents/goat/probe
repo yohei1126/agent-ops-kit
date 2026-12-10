@@ -124,9 +124,7 @@ if [ "$status" -eq 124 ] ||
   { [ -n "$timeout_cmd" ] && [ "$status" -eq 137 ]; }; then
   fail timeout
 fi
-if [ "$status" -eq 8 ]; then
-  fail truncated
-fi
+# Any other non-zero exit (including the turn cap, exit 8) is a failure.
 if [ "$status" -ne 0 ]; then
   case "$output" in
     *"http 402"* | *"payment required"* | *"credit balance"*) fail credit ;;

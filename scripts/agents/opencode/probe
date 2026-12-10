@@ -58,7 +58,6 @@ fi
 err="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <"$tmpd/launcher.err")"
 case "$err" in
   *"empty answer"*) fail empty ;;
-  *"finish_reason=length"*) fail truncated ;;
 esac
 case "$err" in
   *"insufficient credit"* | *"credit balance"* | *"payment required"* | *"http 402"*)
