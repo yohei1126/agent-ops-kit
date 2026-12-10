@@ -355,6 +355,20 @@ row then shows the reason instead, so an end-of-run report never fails the
 collection. Run `scripts/worktree-cleanup-report.sh --help` for both modes,
 the tsv fields, and the exit codes.
 
+## Strip the cloud-agent pull request footer and commit trailer
+
+[`cursor-agent-footer.sh`](cursor-agent-footer.sh) removes the pull request
+body markers, the cursor.com footer block, and the redundant `Co-authored-by`
+trailer that Cursor cloud agents add. The default run is read-only: text in,
+cleaned text out. Called with `--pr` and `--repo` it reads one pull request
+body through gh and only prints; `--apply` is the single flag that writes,
+and it re-reads the body first and refuses when it changed. As a git
+`commit-msg` hook it cleans the message file in place, before the commit
+exists. It never rewrites commit history and never labels, comments, merges,
+or closes. See
+[`../docs/cursor-agent-footer.md`](../docs/cursor-agent-footer.md) for the
+removal rules, the conservative cases, and the hook install.
+
 ## Prepare a coding-agent task issue
 
 Use [`agent-task-issue.sh`](agent-task-issue.sh) when a bot must write a

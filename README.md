@@ -82,6 +82,11 @@ Operators who:
 - [`docs/event-stream.md`](docs/event-stream.md) defines the v1 NDJSON event
   record schema and job-state projection for agent, runner, and model-check
   interactions.
+- [`docs/cursor-agent-footer.md`](docs/cursor-agent-footer.md) covers the
+  script that strips the pull request body markers, the footer block, and the
+  redundant `Co-authored-by` trailer that Cursor cloud agents add, with the
+  read-only default, the pull request `--apply` write gate, and the
+  `commit-msg` hook that removes the trailer before the commit exists.
 - [`docs/worker-deploy.md`](docs/worker-deploy.md) covers the shared Worker
   deploy path: the reusable `workflow_call` workflow a consumer pins, the local
   script, scoped token and environment setup, the optional smoke and rate-limit
