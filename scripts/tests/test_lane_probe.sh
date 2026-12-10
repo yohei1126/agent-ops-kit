@@ -200,7 +200,7 @@ cc_bin="$work_tmp/command-code-bin"
 mkdir -p "$cc_ctl" "$cc_bin"
 fake_key="test-key-not-real-0123456789"
 cc_timeout=30
-reset_cc() { rm -f "$cc_ctl"/*; }
+reset_cc() { rm -f "${cc_ctl:?}"/*; }
 run_cc() {
   reset_cc
   out="$(PATH="$cc_bin:$PATH" GOAT_CMD=custom-command COMMAND_CODE_API_KEY="$fake_key" \
