@@ -13,6 +13,10 @@ The post-merge retro produces one short shared rule line. The reader is another
 bot that starts a later task in the same area. A rule that needs a conversation
 to explain is too long for this path.
 
+Lane accuracy (recommended lane versus actual lane) is tallied by machine; see
+[`docs/lane-tally.md`](../../docs/lane-tally.md). A RETRO does not need to carry
+lane lines.
+
 ## Write-out convention
 
 1. The implementing bot waits until the pull request merges.

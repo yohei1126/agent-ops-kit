@@ -82,6 +82,9 @@ Operators who:
 - [`docs/event-stream.md`](docs/event-stream.md) defines the v1 NDJSON event
   record schema and job-state projection for agent, runner, and model-check
   interactions.
+- [`docs/lane-tally.md`](docs/lane-tally.md) explains the machine tally of
+  recommended versus actual lane per merged pull request, so a RETRO does not
+  need lane lines.
 - [`docs/worker-deploy.md`](docs/worker-deploy.md) covers the shared Worker
   deploy path: the reusable `workflow_call` workflow a consumer pins, the local
   script, scoped token and environment setup, the optional smoke and rate-limit
