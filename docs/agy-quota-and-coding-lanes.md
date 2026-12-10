@@ -66,6 +66,30 @@ Fall through only when the earlier entry is exhausted or unavailable. Record the
 lane used in the job `SUMMARY` so the weekly digest can report allocation (see
 [weekly progress cost section](tooling-and-cost.md#weekly-progress-cost-section)).
 
+## Optional pre-launch model probes
+
+A consumer can set `"quota_probe": "required"` on a lane. With the field absent,
+launch behavior is unchanged. When required, `agent-launch.sh` walks the same
+eligible entries in configured order and runs `scripts/agents/<adapter>/probe
+--model <id>` before starting a model adapter. It launches the first entry that
+answers. An issue hand-off starts no model: a bot skips it during this walk,
+while the maintainer keeps the hand-off behavior.
+
+Each probe sends a fixed tiny prompt asking for a one-word answer and uses an
+output cap of one token where the provider exposes it (`max_tokens: 1`). A
+non-empty answer passes even when that one-token cap produces
+`finish_reason=length`; this is the one exception to treating a length finish as
+truncation. An empty answer still fails as `empty`, including with a length
+finish. Other failures fail closed as `truncated`, `quota`, `credit`, `auth`,
+`timeout`, `provider-error`, or `no-probe` (including a missing adapter probe).
+If no entry answers, the launcher starts nothing and lists every tried lane
+index, agent, model, and reason.
+
+`--dry-run` sends no probe and prints `PROBE=skipped` on an opted-in lane. Add
+`--probe` to permit the model calls during a dry run; a passing selection then
+prints `PROBE=pass`. Lane order and whether probing is required are consumer
+config, not kit policy.
+
 ## Fireworks Flex launcher
 
 `scripts/fireworks-flex.sh` is a mechanism, not a policy:
@@ -73,8 +97,9 @@ lane used in the job `SUMMARY` so the weekly digest can report allocation (see
 - It prefers a Flex router when the model has one (the default model id is a
   Flex router; `--model` or `FIREWORKS_MODEL` overrides it).
 - It sends `reasoning_effort` as `none`, because a thinking model otherwise
-  spends the whole output cap on reasoning and returns empty content. An empty
-  answer or `finish_reason=length` exits non-zero and writes nothing.
+  spends the whole output cap on reasoning and returns empty content. By default,
+  an empty answer or `finish_reason=length` exits non-zero and writes nothing;
+  the one-token probe exception is described above.
 - Send only text that may leave for a third-party provider. The launcher
   refuses input and answers that match the secret patterns in `policy/rules`.
 - It needs `FIREWORKS_API_KEY` in the environment and never prints it.

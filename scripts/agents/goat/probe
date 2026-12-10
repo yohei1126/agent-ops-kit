@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+# Minimal Command Code answer probe. The CLI runs in a throwaway directory
+# with a bounded lifetime; its output is captured and never relayed.
+{ set +x; } 2>/dev/null
+unset BASH_XTRACEFD
+set -u
+umask 077
+
+fail() {
+  printf '%s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  printf 'Usage: scripts/agents/goat/probe --model <id>\n'
+  printf 'Environment: GOAT_CMD, COMMAND_CODE_API_KEY, COMMAND_CODE_PROBE_TIMEOUT\n'
+  exit 0
+fi
+if [ "$#" -ne 2 ] || [ "$1" != "--model" ] || [ -z "$2" ]; then
+  fail no-probe 2
+fi
+model="$2"
+if [ -z "${COMMAND_CODE_API_KEY:-}" ]; then
+  fail auth
+fi
+
+timeout_secs="${COMMAND_CODE_PROBE_TIMEOUT:-30}"
+case "$timeout_secs" in
+  '' | *[!0-9]*) fail provider-error 2 ;;
+esac
+case "$timeout_secs" in
+  *[!0]*) ;;
+  *) fail provider-error 2 ;;
+esac
+
+agent_cmd="${GOAT_CMD:-cmd}"
+if ! agent_abs="$(command -v "$agent_cmd" 2>/dev/null)"; then
+  fail provider-error
+fi
+
+tmpd="$(mktemp -d "${TMPDIR:-/tmp}/command-code-probe.XXXXXX")" || fail provider-error
+# shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap
+cleanup() {
+  if [ -n "${tmpd:-}" ]; then
+    rm -rf -- "$tmpd"
+  fi
+}
+trap cleanup EXIT
+mkdir -p "$tmpd/home" "$tmpd/tmp" "$tmpd/work"
+
+system_path="/usr/bin:/bin:/usr/sbin:/sbin"
+child_path="$(dirname "$agent_abs"):$system_path"
+if node_abs="$(command -v node 2>/dev/null)"; then
+  child_path="$(dirname "$node_abs"):$child_path"
+fi
+child_env=(env -i
+  "PATH=$child_path"
+  "HOME=$tmpd/home"
+  "TMPDIR=$tmpd/tmp"
+  "LANG=${LANG:-C.UTF-8}"
+  "TERM=dumb"
+  "COMMAND_CODE_API_KEY=$COMMAND_CODE_API_KEY"
+)
+probe_argv=("$agent_abs"
+  -p 'Reply with exactly one word: ready.'
+  --model "$model"
+  --skip-onboarding
+  --no-auto-update
+  --trust
+  --no-session
+  --max-turns 1
+  --output-format text
+)
+
+timeout_cmd=""
+if command -v timeout >/dev/null 2>&1; then
+  timeout_cmd="$(command -v timeout)"
+elif command -v gtimeout >/dev/null 2>&1; then
+  timeout_cmd="$(command -v gtimeout)"
+fi
+
+# macOS has no timeout(1) by default, so retain a Bash 3.2 fallback.
+run_without_timeout_command() {
+  (
+    cd "$tmpd/work" && exec "${child_env[@]}" "${probe_argv[@]}"
+  ) >"$tmpd/stdout" 2>"$tmpd/stderr" &
+  local probe_pid=$!
+  local waited=0
+  while [ "$waited" -lt "$timeout_secs" ] && kill -0 "$probe_pid" 2>/dev/null; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$probe_pid" 2>/dev/null; then
+    kill "$probe_pid" 2>/dev/null || true
+    sleep 1
+    kill -9 "$probe_pid" 2>/dev/null || true
+    wait "$probe_pid" 2>/dev/null || true
+    return 124
+  fi
+  wait "$probe_pid"
+}
+
+status=0
+if [ -n "$timeout_cmd" ]; then
+  (
+    cd "$tmpd/work" && exec "${child_env[@]}" "$timeout_cmd" "$timeout_secs" "${probe_argv[@]}"
+  ) >"$tmpd/stdout" 2>"$tmpd/stderr" || status=$?
+else
+  run_without_timeout_command || status=$?
+fi
+
+output="$(cat "$tmpd/stdout" "$tmpd/stderr" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+case "$output" in
+  *"insufficient credit"*) fail credit ;;
+esac
+if [ "$status" -eq 10 ]; then
+  fail credit
+fi
+if [ "$status" -eq 124 ]; then
+  fail timeout
+fi
+if [ "$status" -eq 8 ]; then
+  fail truncated
+fi
+if [ "$status" -ne 0 ]; then
+  case "$output" in
+    *"http 402"* | *"payment required"* | *"credit balance"*) fail credit ;;
+    *"http 401"* | *"http 403"* | *"unauthorized"* | *"unauthenticated"* | *"invalid api key"* | *"authentication"*) fail auth ;;
+    *"quota"* | *"rate limit"* | *"rate-limit"* | *"http 429"*) fail quota ;;
+    *"timed out"* | *"timeout"*) fail timeout ;;
+    *) fail provider-error ;;
+  esac
+fi
+if ! grep -q '[^[:space:]]' "$tmpd/stdout"; then
+  fail empty
+fi
+exit 0

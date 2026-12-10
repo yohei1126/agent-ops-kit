@@ -4,7 +4,7 @@
 #
 # Usage:
 #   scripts/agent-launch.sh --lane <lane> --as <bot|maintainer>
-#       [--agent <name>] [--config <path>] [--dry-run] -- <adapter args>
+#       [--agent <name>] [--config <path>] [--dry-run] [--probe] -- <adapter args>
 #   scripts/agent-launch.sh --validate [--config <path>]
 #   scripts/agent-launch.sh --list [--config <path>]
 #   scripts/agent-launch.sh --help
@@ -25,12 +25,16 @@
 # A lane with "preflight": "review-ready" needs --pr and --expect-head and
 # starts nothing unless scripts/dev-loop-gate.sh --check review-ready passes.
 #
-# Exit codes: 0 ok, 1 adapter or preflight failure, 2 usage, config, or
+# A lane with "quota_probe": "required" probes entries in configured order
+# and launches the first answer. Dry runs skip that call unless --probe is set.
+#
+# Exit codes: 0 ok, 1 adapter, probe, or preflight failure, 2 usage, config, or
 # policy refusal.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 config_lib="$script_dir/lib/agent-config.sh"
+probe_lib="$script_dir/lib/lane-probe.sh"
 policy_lib="$script_dir/lib/policy-eval.sh"
 emit_lib="$script_dir/lib/event-emit.sh"
 adapters_root="$script_dir/agents"
@@ -48,6 +52,7 @@ checkout <dir>|Checkout of that head for the preflight (default: the current dir
 test-log <path>|Test log whose tail goes into the preflight evidence
 gh-repo <owner/repo>|Repository of that pull request for the preflight (default: gh infers it from the checkout)
 dry-run|Print the selection and the exact command instead of launching; for an issue hand-off entry, the agent-task-issue.sh command
+probe|On a probe-required lane, probe during --dry-run instead of printing PROBE=skipped
 validate|Validate the config, including entry modes against installed adapters, and exit
 list|List lane and agent names from the config
 help|Print this help
@@ -75,7 +80,7 @@ EOF
 usage() {
   cat <<'EOF'
 Usage:
-  scripts/agent-launch.sh --lane <lane> --as <bot|maintainer> [--agent <name>] [--config <path>] [--dry-run] -- <adapter args>
+  scripts/agent-launch.sh --lane <lane> --as <bot|maintainer> [--agent <name>] [--config <path>] [--dry-run] [--probe] -- <adapter args>
   scripts/agent-launch.sh --validate [--config <path>]
   scripts/agent-launch.sh --list [--config <path>]
   scripts/agent-launch.sh --help
@@ -102,6 +107,13 @@ Entry mode $agent_config_handoff_mode (hand-off):
 A lane entry whose model id is null (unverified) exits 2 when selected,
 except in hand-off mode, which executes no model: there the Issue gets the
 model name marked "id unverified".
+
+Quota probe:
+  A lane with "quota_probe": "required" probes each eligible model entry in
+  configured order and launches the first answer. A bot skips issue hand-offs.
+  --dry-run sends nothing and prints PROBE=skipped unless --probe is given;
+  with --probe it prints PROBE=pass for the selected model. A maintainer
+  hand-off needs no model call and reports PROBE=not-applicable on a dry run.
 
 Preflight:
   A lane with "preflight": "review-ready" needs --pr and --expect-head.
@@ -227,6 +239,7 @@ requested_agent=""
 config_path=""
 config_set=0
 dry_run=0
+probe_requested=0
 review_pr=""
 review_head=""
 review_checkout=""
@@ -282,6 +295,7 @@ while [ "$#" -gt 0 ]; do
         test-log) review_test_log="$value" ;;
         gh-repo) review_gh_repo="$value" ;;
         dry-run) dry_run=1 ;;
+        probe) probe_requested=1 ;;
         validate) do_validate=1 ;;
         list) do_list=1 ;;
         help) do_help=1 ;;
@@ -327,7 +341,7 @@ fi
 
 if [ "$do_validate" = 1 ]; then
   if [ "$do_list" = 1 ] || [ -n "$lane" ] || [ -n "$as_caller" ] ||
-    [ -n "$requested_agent" ] || [ "$dry_run" = 1 ]; then
+    [ -n "$requested_agent" ] || [ "$dry_run" = 1 ] || [ "$probe_requested" = 1 ]; then
     usage_error "--validate cannot be combined with launch or --list flags"
   fi
   reject_adapter_args "--validate"
@@ -344,7 +358,7 @@ fi
 
 if [ "$do_list" = 1 ]; then
   if [ -n "$lane" ] || [ -n "$as_caller" ] || [ -n "$requested_agent" ] ||
-    [ "$dry_run" = 1 ]; then
+    [ "$dry_run" = 1 ] || [ "$probe_requested" = 1 ]; then
     usage_error "--list cannot be combined with launch flags"
   fi
   reject_adapter_args "--list"
@@ -381,10 +395,34 @@ if [ -z "$selected_agent" ]; then
   exit 2
 fi
 
-entry_index="$(agent_config_first_entry_index "$lane" "$selected_agent")"
-if [ -z "$entry_index" ]; then
-  printf 'agent-launch: could not resolve lane entry for %s\n' "$selected_agent" >&2
-  exit 2
+quota_probe="$(agent_config_lane_quota_probe "$lane")"
+probe_state="off"
+if [ "$quota_probe" = "required" ] &&
+  { [ "$dry_run" = 0 ] || [ "$probe_requested" = 1 ]; }; then
+  if [ ! -r "$probe_lib" ]; then
+    printf 'agent-launch: missing library: %s; no adapter started\n' "$probe_lib" >&2
+    exit 1
+  fi
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=lib/lane-probe.sh
+  . "$probe_lib"
+  if ! lane_probe_select "$lane" "$as_caller" "$requested_agent" "$adapters_root"; then
+    printf 'agent-launch: no entry in lane %s passed the quota probe; no adapter started\n' \
+      "$lane" >&2
+    exit 1
+  fi
+  selected_agent="$lane_probe_agent"
+  entry_index="$lane_probe_index"
+  probe_state="$lane_probe_state"
+else
+  if [ "$quota_probe" = "required" ]; then
+    probe_state="skipped"
+  fi
+  entry_index="$(agent_config_first_entry_index "$lane" "$selected_agent")"
+  if [ -z "$entry_index" ]; then
+    printf 'agent-launch: could not resolve lane entry for %s\n' "$selected_agent" >&2
+    exit 2
+  fi
 fi
 
 adapter="$(agent_config_agent_field "$selected_agent" adapter)"
@@ -481,6 +519,13 @@ if [ "$mode" = "$agent_config_handoff_mode" ]; then
     printf 'LABEL=%s\n' "$label"
     printf 'MODE=%s\n' "$mode"
     printf 'HANDOFF=issue\n'
+    if [ "$quota_probe" = "required" ]; then
+      if [ "$probe_state" = "handoff" ]; then
+        printf 'PROBE=not-applicable\n'
+      else
+        printf 'PROBE=skipped\n'
+      fi
+    fi
     printf 'COMMAND='
     printf '%q ' "${command_args[@]}"
     printf '\n'
@@ -550,6 +595,9 @@ if [ "$dry_run" = 1 ]; then
   printf 'ADAPTER=%s\n' "$adapter"
   printf 'MODEL=%s\n' "$model"
   printf 'LABEL=%s\n' "$label"
+  if [ "$quota_probe" = "required" ]; then
+    printf 'PROBE=%s\n' "$probe_state"
+  fi
   if [ -n "$preflight" ]; then
     printf 'PREFLIGHT=%s PASS\n' "$preflight"
     printf 'EVIDENCE=%s\n' "$AGENT_LAUNCH_EVIDENCE"

@@ -68,10 +68,12 @@ else
         else
           (if ($l | has("_comment")) and (($l._comment | type) != "string") then
              "lanes.\($lane)._comment must be a string" else empty end),
-          (if ([$l | keys[] | select(. != "entries" and . != "_comment" and . != "preflight")] | length) > 0 then
+          (if ([$l | keys[] | select(. != "entries" and . != "_comment" and . != "preflight" and . != "quota_probe")] | length) > 0 then
              "lanes.\($lane) has an unknown field" else empty end),
           (if ($l | has("preflight")) and ($l.preflight != "review-ready") then
              "lanes.\($lane).preflight must be \"review-ready\" when set" else empty end),
+          (if ($l | has("quota_probe")) and ($l.quota_probe != "required") then
+             "lanes.\($lane).quota_probe must be \"required\" when set" else empty end),
           (if ($l.entries | type) != "array" then
              "lanes.\($lane).entries must be an array"
            else
@@ -196,6 +198,12 @@ agent_config_lane_entry_count() {
 # Prints the lane's preflight check id (empty when the lane has none).
 agent_config_lane_preflight() {
   jq -r --arg lane "$1" '.lanes[$lane].preflight // empty' "$agent_config_loaded_file"
+}
+
+# agent_config_lane_quota_probe <lane>
+# Prints the lane's probe opt-in (empty when probing is off).
+agent_config_lane_quota_probe() {
+  jq -r --arg lane "$1" '.lanes[$lane].quota_probe // empty' "$agent_config_loaded_file"
 }
 
 # shellcheck disable=SC2034 # field is consumed by the jq --arg
