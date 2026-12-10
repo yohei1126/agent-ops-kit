@@ -1,0 +1,3 @@
+# Alias table for scripts/lane-tally.sh tally --aliases.
+# A phrase must equal the lowercased text after "Lane:" exactly.
+low-cost coding lane	coding-lane-b

@@ -1,0 +1,5 @@
+# Alias table for scripts/lane-tally.sh tally --aliases (placeholder values).
+# Columns: phrase<TAB>lane-id. The phrase is the lowercased text after "Lane:".
+low-cost coding lane	coding-lane-a
+documentation lane	docs-lane
+review lane	review-lane
