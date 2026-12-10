@@ -10,6 +10,7 @@ unset EVENT_STREAM_EMIT EVENT_STREAM_SINK
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 wrapper="$repo_root/scripts/commandcode-wrapper.sh"
 adapter="$repo_root/scripts/agents/goat/run"
+agent_probe="$repo_root/scripts/agents/goat/probe"
 
 pass=0
 fail=0
@@ -381,13 +382,14 @@ gate_pattern='GOAT_CMD|COMMAND_CODE_API_KEY|(^|[^A-Za-z0-9_])cmd (-p|--|status|w
 found_hits="$(grep -rlE -e "$gate_pattern" --exclude-dir=tests --exclude='*.md' \
   "$repo_root/scripts" 2>/dev/null | LC_ALL=C sort)"
 expected_hits="$adapter
+$agent_probe
 $wrapper"
 if [ "$found_hits" = "$(printf '%s\n' "$expected_hits" | LC_ALL=C sort)" ]; then
-  ok "8: only the adapter and the wrapper can start the agent binary"
+  ok "8: only the adapter, its probe, and the wrapper can start the agent binary"
 else
-  bad "8: only the adapter and the wrapper can start the agent binary" "found: $found_hits"
+  bad "8: only the adapter, its probe, and the wrapper can start the agent binary" "found: $found_hits"
 fi
-for gate_file in "$adapter" "$wrapper"; do
+for gate_file in "$adapter" "$agent_probe" "$wrapper"; do
   if grep -q -- '--no-auto-update' "$gate_file"; then
     ok "8: $(basename "$gate_file") always passes --no-auto-update"
   else

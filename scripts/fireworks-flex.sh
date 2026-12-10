@@ -3,9 +3,10 @@
 # configures (see docs/agy-quota-and-coding-lanes.md). Flex routers are preferred when one
 # exists for the model. Thinking is turned off in the request, because a
 # thinking model can spend the whole output budget on reasoning and return no
-# answer. An empty answer or finish_reason=length is a failure: nothing is
-# written to --out and the exit code is not 0. Bash 3.2 compatible. Never
-# prints the API key. This is the only network call; tests use a fake curl.
+# answer. By default an empty answer or finish_reason=length is a failure:
+# nothing is written to --out and the exit code is not 0. A one-token probe can
+# explicitly allow non-empty capped text. Bash 3.2 compatible. Never prints the
+# API key. This is the only network call; tests use a fake curl.
 set -euo pipefail
 
 script="fireworks-flex"
@@ -36,6 +37,9 @@ Options (env in brackets):
   --reasoning-effort V   none (default), low, medium, high, or a positive
                          integer. Anything but none can spend the cap on
                          reasoning; the launcher still fails closed then.
+  --allow-length-with-content
+                         Accept a non-empty answer at the output cap (for a
+                         one-token probe); an empty answer still fails
   --dry-run              Print the request summary and send nothing
   -h, --help
 
@@ -63,6 +67,7 @@ out_file=""
 model="${FIREWORKS_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex}"
 max_tokens=8192
 effort="none"
+allow_length_with_content=0
 dry=0
 parse_err=""
 inputs=()
@@ -71,6 +76,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     -h | --help) usage; exit 0 ;;
     --dry-run) dry=1; shift ;;
+    --allow-length-with-content) allow_length_with_content=1; shift ;;
     --prompt-file | --input-file | --out | --model | --max-tokens | --reasoning-effort)
       if [ "$#" -lt 2 ]; then parse_err="$1 needs a value"; break; fi
       case "$1" in
@@ -280,10 +286,17 @@ fi
 jq -r '.choices[0].message.content // ""' "$tmpd/response.json" > "$tmpd/answer.txt"
 summary="finish_reason=$finish completion_tokens=$completion_tokens reasoning_tokens=$reasoning_tokens"
 
-# finish_reason=length means the cap cut the answer, even when some text came back.
+# Normally finish_reason=length means the cap cut the answer, even when some
+# text came back. A one-token probe may explicitly accept non-empty capped text.
 if [ "$finish" = length ]; then
-  emit_finish_or_stop job.stopped failed budget-limit
-  die "finish_reason=length: the $max_tokens-token cap was reached ($summary); no answer written. Lower the reasoning effort or raise --max-tokens" 1
+  if [ "$allow_length_with_content" = 1 ] &&
+    ! grep -q '[^[:space:]]' "$tmpd/answer.txt"; then
+    emit_finish_or_stop job.stopped failed provider-error
+    die "empty answer ($summary); no answer written" 1
+  elif [ "$allow_length_with_content" = 0 ]; then
+    emit_finish_or_stop job.stopped failed budget-limit
+    die "finish_reason=length: the $max_tokens-token cap was reached ($summary); no answer written. Lower the reasoning effort or raise --max-tokens" 1
+  fi
 fi
 if ! grep -q '[^[:space:]]' "$tmpd/answer.txt"; then
   emit_finish_or_stop job.stopped failed provider-error

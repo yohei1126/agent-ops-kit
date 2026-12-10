@@ -372,7 +372,7 @@ section_has_content() {
   local stripped
 
   stripped="$(strip_html_comments "$1")"
-  printf '%s' "$stripped" | grep -q '[^[:space:]]'
+  grep -q '[^[:space:]]' < <(printf '%s' "$stripped")
 }
 
 # The agent name is the trimmed text before the first / on the first non-empty,

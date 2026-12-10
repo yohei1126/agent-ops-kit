@@ -182,7 +182,7 @@ deploy_hash_url_value() {
 
 deploy_hash_pattern_value() {
   local status
-  printf '' | grep -Eq -- "$1" 2>/dev/null
+  grep -Eq -- "$1" 2>/dev/null < <(printf '')
   status=$?
   if [ "$status" -gt 1 ]; then
     printf 'dev-loop-gate: --bundle-pattern is not a valid ERE\n' >&2
@@ -1114,7 +1114,7 @@ md_path_matches_blob() {
     [ -n "$pat" ] || continue
     case "$pat" in
       ^*\$)
-        if printf '%s\n' "$path" | LC_ALL=C grep -Eq -- "$pat" 2>/dev/null; then
+        if LC_ALL=C grep -Eq -- "$pat" 2>/dev/null < <(printf '%s\n' "$path"); then
           return 0
         fi
         ;;
