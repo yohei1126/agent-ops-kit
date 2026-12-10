@@ -281,8 +281,8 @@ cmd_collect() {
   # Every number is validated here before it reaches a command line. One
   # line per pull request merged inside the window, in number order, with
   # fields joined by the unit separator: number, closing Issue.
-  list_program="$(cat <<'JQ'
-def bad: error("unusable pull request data");
+  # shellcheck disable=SC2016 # the jq program is intentionally single-quoted
+  list_program='def bad: error("unusable pull request data");
 def iso_time: test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
 def is_count: (type == "number") and . == floor and . >= 1;
 def other_repo($repo):
@@ -314,9 +314,7 @@ def closing_issue($repo):
         | $m == null
           or (($m[0:10] >= $since) and ($until == "" or $m[0:10] <= $until)))
     | "\($pr.number)\u001f\($pr | closing_issue($repo) // "")" ]
-| .[]
-JQ
-)"
+| .[]'
   if ! pr_rows="$(jq -r --arg repo "$repo" --arg since "$since" --arg until "$until" \
     "$list_program" "$work/prs.json" 2>/dev/null)"; then
     transport_error "gh returned unusable pull request data for $repo"
@@ -325,8 +323,8 @@ JQ
     transport_error "gh returned unusable pull request data for $repo"
 
   # The record is found by its validated number, never by position.
-  record_program="$(cat <<'JQ'
-def is_count: (type == "number") and . == floor and . >= 1;
+  # shellcheck disable=SC2016 # the jq program is intentionally single-quoted
+  record_program='def is_count: (type == "number") and . == floor and . >= 1;
 ([ .[] | select(.number == $number) ] | .[0]) as $pr
 | if $pr == null then error("unusable pull request data") else . end
 | ($issue[0]) as $iss
@@ -342,9 +340,7 @@ def is_count: (type == "number") and . == floor and . >= 1;
     | {repo: $repo, pr: $pr.number, merged_at: ($pr.mergedAt // null),
        pr_body: ($pr.body // ""), issue: $iss.number,
        issue_body: ($iss.body // "")}
-  end
-JQ
-)"
+  end'
 
   tmp_out="$work/records.ndjson"
   : > "$tmp_out"
@@ -482,8 +478,8 @@ cmd_tally() {
   # One jq pass. The first file operand holds the collect records and is
   # checked strictly; the rest are event files and are checked loosely. The
   # first output line starts with the unit separator only on an input error.
-  jq_program="$(cat <<'JQ'
-def is_lane_id: type == "string" and test("^[a-z0-9._:/-]{1,64}$");
+  # shellcheck disable=SC2016 # the jq program is intentionally single-quoted
+  jq_program='def is_lane_id: type == "string" and test("^[a-z0-9._:/-]{1,64}$");
 
 def body_lines: gsub("\r\n"; "\n") | split("\n");
 
@@ -657,9 +653,7 @@ reduce inputs as $line ({records: [], events: [], seen: {}, bad: null};
           ($rows[] | select(.verdict == "mismatch")
             | "  \(.repo)#\(.pr) \(.recommended) -> \(.actual) (\(.result))")
       end
-  end
-JQ
-)"
+  end'
 
   if ! rendered="$(jq -n -r -R "${alias_args[@]}" \
     --arg input_name "$input_file" --arg format "$format" \
