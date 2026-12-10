@@ -109,7 +109,7 @@ if [ -z "$now_arg" ]; then
 else
   case "$now_arg" in
     *[!0-9]*)
-      if ! printf '%s' "$now_arg" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'; then
+      if ! grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' < <(printf '%s' "$now_arg"); then
         usage_error "--now must be UTC YYYY-MM-DDTHH:MM:SSZ or epoch seconds"
       fi
       if ! now_epoch="$(jq -nr --arg ts "$now_arg" '
