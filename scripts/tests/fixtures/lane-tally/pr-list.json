@@ -1,0 +1,23 @@
+[
+  {
+    "number": 12,
+    "body": "## Summary\n\nLane: coding-lane-a\n",
+    "mergedAt": "2026-02-09T10:00:00Z",
+    "closingIssuesReferences": [
+      {"number": 80, "url": "https://example.invalid/issues/80"},
+      {"number": 5}
+    ]
+  },
+  {
+    "number": 40,
+    "body": "merged before the window",
+    "mergedAt": "2026-01-05T10:00:00Z",
+    "closingIssuesReferences": [{"number": 7}]
+  },
+  {
+    "number": 9,
+    "body": null,
+    "mergedAt": "2026-02-02T10:00:00Z",
+    "closingIssuesReferences": []
+  }
+]
