@@ -1,0 +1,17 @@
+{"v":1,"id":"e7c","ts":"2026-02-03T12:00:00Z","kind":"notify.sent","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":7}
+{"v":1,"id":"e13c","ts":"2026-02-09T11:00:00Z","kind":"job.started","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":13,"lane":"coding-lane-a"}
+{"v":1,"id":"e7a","ts":"2026-02-03T10:00:00Z","kind":"job.started","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":7,"lane":"Coding-Lane-A"}
+not a JSON object
+{"v":1,"id":"e12x","ts":"2026-02-08T10:00:00Z","kind":"job.started","actor":"bot","host":"box","repo":"example-owner/other-repo","pr":12,"lane":"coding-lane-a"}
+{"v":1,"id":"e12nk","ts":"2026-02-08T10:00:00Z","repo":"example-owner/example-repo","pr":12,"lane":"coding-lane-a"}
+{"v":1,"id":"e12nt","kind":"job.started","repo":"example-owner/example-repo","pr":12,"lane":"review-lane"}
+{"v":1,"id":"e12nr","ts":"2026-02-08T10:00:00Z","kind":"job.started","pr":12,"lane":"coding-lane-a"}
+{"v":2,"id":"e14","ts":"2026-02-10T10:00:00Z","kind":"job.started","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":14,"lane":"coding-lane-a"}
+{"v":1,"id":"e13b","ts":"2026-02-09T09:00:00Z","kind":"job.started","actor":"bot","host":"box","repo":"example-owner/example-repo","issue":76,"lane":"review-lane"}
+{"v":1,"id":"e7s","ts":"2026-02-03T10:30:00Z","kind":"job.finished","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":7,"outcome":"stale"}
+{"v":1,"id":"e7b","ts":"2026-02-03T11:00:00Z","kind":"job.finished","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":7,"outcome":"ok","duration_s":600}
+{"v":1,"id":"e9b","ts":"2026-02-05T11:00:00Z","kind":"job.stopped","actor":"bot","host":"box","repo":"example-owner/example-repo","issue":72,"outcome":"stopped","reason":"soft-deny"}
+{"v":1,"id":"e9a","ts":"2026-02-05T10:00:00Z","kind":"job.started","actor":"bot","host":"box","repo":"example-owner/example-repo","issue":72,"lane":"docs-lane"}
+{"v":1,"id":"e13d","ts":"2026-02-09T12:00:00Z","kind":"job.stopped","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":13,"outcome":"failed","reason":"ci-failed"}
+{"v":1,"id":"e8","ts":"2026-02-04T10:00:00Z","kind":"job.finished","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":8}
+{"v":1,"id":"e15","ts":"2026-02-11T10:00:00Z","kind":"job.stopped","actor":"bot","host":"box","repo":"example-owner/example-repo","pr":15,"outcome":"not-a-known-outcome"}

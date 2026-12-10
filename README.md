@@ -87,6 +87,9 @@ Operators who:
   redundant `Co-authored-by` trailer that Cursor cloud agents add, with the
   read-only default, the pull request `--apply` write gate, and the
   `commit-msg` hook that removes the trailer before the commit exists.
+- [`docs/lane-tally.md`](docs/lane-tally.md) explains the machine tally of
+  recommended versus actual lane per merged pull request, so a RETRO does not
+  need lane lines.
 - [`docs/worker-deploy.md`](docs/worker-deploy.md) covers the shared Worker
   deploy path: the reusable `workflow_call` workflow a consumer pins, the local
   script, scoped token and environment setup, the optional smoke and rate-limit

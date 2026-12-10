@@ -1,0 +1,9 @@
+{"repo":"example-owner/example-repo","pr":7,"merged_at":"2026-02-03T10:00:00Z","pr_body":"## Summary\n\nNo lane line in this body.\n","issue":70,"issue_body":"## Why\n\n- Lane: docs-lane\n\n## Recommended lane\n\n- Lane:  Coding-Lane-A ; fallback: docs-lane\n- Lane: review-lane\n- Model: any\n"}
+{"repo":"example-owner/example-repo","pr":8,"merged_at":"2026-02-04T10:00:00Z","pr_body":"","issue":71,"issue_body":"### Recommended lane\n\nLane: Low-Cost Coding Lane\n"}
+{"repo":"example-owner/example-repo","pr":9,"merged_at":"2026-02-05T10:00:00Z","pr_body":"Lane: review-lane\n","issue":72,"issue_body":"## Recommended lane / model / agent\n\nUse the cheap seat; this section has no Lane line.\n\n## Notes\n\nLane: docs-lane\n"}
+{"repo":"example-owner/example-repo","pr":10,"merged_at":"2026-02-06T10:00:00Z","pr_body":"Lane: docs-lane\n","issue":null,"issue_body":""}
+{"repo":"example-owner/example-repo","pr":11,"merged_at":"2026-02-07T10:00:00Z","pr_body":"","issue":74,"issue_body":"## Why\n\nLane: coding-lane-a\n"}
+{"repo":"example-owner/example-repo","pr":12,"merged_at":"2026-02-08T10:00:00Z","pr_body":"## Summary\n\n- Lane: review-lane\n\nLANE: Docs-Lane\n","issue":75,"issue_body":"## Recommended lane\n\nLane: docs-lane\n"}
+{"repo":"example-owner/example-repo","pr":13,"merged_at":"2026-02-09T10:00:00Z","pr_body":"","issue":76,"issue_body":"## Example template\n\n```\n## Recommended lane\n\nLane: review-lane\n```\n\n## Recommended lane\n\nLane: docs-lane\n"}
+{"repo":"example-owner/example-repo","pr":14,"merged_at":"2026-02-10T10:00:00Z","pr_body":"The lane: review-lane is named in a sentence, not on a Lane line.\n","issue":77,"issue_body":"## Recommended lane\n\nLane: review-lane\n"}
+{"repo":"example-owner/example-repo","pr":15,"merged_at":"2026-02-11T10:00:00Z","pr_body":"","issue":78,"issue_body":"## Recommended lane\n\nLane: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"}

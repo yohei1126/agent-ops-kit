@@ -255,6 +255,11 @@ read-only plain-text summary of open and finished jobs (see
 [`../docs/event-stream.md`](../docs/event-stream.md) and `--help` on each
 script).
 
+[`lane-tally.sh`](lane-tally.sh) compares the lane each merged pull request's
+Issue recommended with the lane that did the work and prints one row per pull
+request plus a summary (see [`../docs/lane-tally.md`](../docs/lane-tally.md)
+and `--help`).
+
 [`post-review-comment.sh`](post-review-comment.sh) is the mechanical
 pre-post gate for a model-review comment: it posts one issue comment only
 when every check passes, and it never approves, merges, labels, or edits.
