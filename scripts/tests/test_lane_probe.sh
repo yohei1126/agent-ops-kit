@@ -216,7 +216,7 @@ printf '%s\n' "\$@" >"$cc_ctl/argv"
 pwd -P >"$cc_ctl/cwd"
 printf '%s\n' "\$HOME" >"$cc_ctl/home"
 : >"$cc_ctl/called"
-if [ -f "$cc_ctl/hang" ]; then exec sleep 30; fi
+if [ -f "$cc_ctl/hang" ]; then trap '' TERM; while :; do :; done; fi
 if [ -f "$cc_ctl/stdout" ]; then cat "$cc_ctl/stdout"; else printf 'ready\n'; fi
 if [ -f "$cc_ctl/stderr" ]; then cat "$cc_ctl/stderr" >&2; fi
 if [ -f "$cc_ctl/leak" ]; then printf '%s\n' "\$COMMAND_CODE_API_KEY" >&2; fi
@@ -274,7 +274,7 @@ reset_cc
 : >"$cc_ctl/hang"
 cc_timeout=1
 run_cc_with_controls
-expect_reason "Command Code probe is bounded" timeout
+expect_reason "Command Code probe kills a CLI that ignores TERM" timeout
 cc_timeout=30
 reset_cc
 : >"$cc_ctl/leak"

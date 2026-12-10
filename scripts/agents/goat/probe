@@ -102,9 +102,13 @@ run_without_timeout_command() {
 
 status=0
 if [ -n "$timeout_cmd" ]; then
-  (
-    cd "$tmpd/work" && exec "${child_env[@]}" "$timeout_cmd" "$timeout_secs" "${probe_argv[@]}"
-  ) >"$tmpd/stdout" 2>"$tmpd/stderr" || status=$?
+  # timeout may be killed with its process group; keep the shell's diagnostic
+  # in the temp dir too, so stderr still carries only the normalized reason.
+  {
+    (
+      cd "$tmpd/work" && exec "${child_env[@]}" "$timeout_cmd" --kill-after=1 "$timeout_secs" "${probe_argv[@]}"
+    ) >"$tmpd/stdout" 2>"$tmpd/stderr"
+  } 2>"$tmpd/timeout-shell.err" || status=$?
 else
   run_without_timeout_command || status=$?
 fi
@@ -116,7 +120,8 @@ esac
 if [ "$status" -eq 10 ]; then
   fail credit
 fi
-if [ "$status" -eq 124 ]; then
+if [ "$status" -eq 124 ] ||
+  { [ -n "$timeout_cmd" ] && [ "$status" -eq 137 ]; }; then
   fail timeout
 fi
 if [ "$status" -eq 8 ]; then

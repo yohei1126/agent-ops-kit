@@ -23,7 +23,7 @@ jobs:
 
       - name: Check shell syntax
         run: |
-          for f in scripts/agents/goat/run scripts/commandcode-wrapper.sh \
+          for f in scripts/agents/goat/run scripts/agents/goat/probe scripts/commandcode-wrapper.sh \
                    scripts/tests/test_goat_adapter.sh \
                    scripts/tests/test_commandcode_wrapper.sh; do
             bash -n "$f"
@@ -31,7 +31,7 @@ jobs:
 
       - name: Run shellcheck
         run: |
-          shellcheck -x scripts/agents/goat/run scripts/commandcode-wrapper.sh \
+          shellcheck -x scripts/agents/goat/run scripts/agents/goat/probe scripts/commandcode-wrapper.sh \
             scripts/tests/test_goat_adapter.sh scripts/tests/test_commandcode_wrapper.sh
 
       - name: Run adapter tests
@@ -55,7 +55,7 @@ jobs:
 
       - name: Check shell syntax with bash 3.2
         run: |
-          for f in scripts/agents/goat/run scripts/commandcode-wrapper.sh \
+          for f in scripts/agents/goat/run scripts/agents/goat/probe scripts/commandcode-wrapper.sh \
                    scripts/tests/test_goat_adapter.sh \
                    scripts/tests/test_commandcode_wrapper.sh; do
             /bin/bash -n "$f"
