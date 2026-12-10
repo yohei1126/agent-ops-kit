@@ -348,6 +348,10 @@ make_tool_path() {
 body_fixture="$fixtures/pr-body.txt"
 body_clean_fixture="$fixtures/pr-body-clean.txt"
 plain_body="$work_tmp/plain-body.txt"
+plain_no_nl_body="$work_tmp/plain-no-newline.txt"
+crlf_body="$work_tmp/crlf-body.txt"
+crlf_marked_body="$work_tmp/crlf-marked.txt"
+crlf_clean_body="$work_tmp/crlf-clean.txt"
 changed_body="$work_tmp/changed-body.txt"
 in_file="$work_tmp/input.txt"
 in_keep="$work_tmp/input-keep.txt"
@@ -356,6 +360,10 @@ msg_keep="$work_tmp/msg-keep.txt"
 repo_slug="example-org/example-repo"
 
 printf 'Just a normal body.\n\nCloses #12.\n' > "$plain_body"
+printf 'Just a normal body with no trailing newline' > "$plain_no_nl_body"
+printf 'A CRLF body.\r\nSecond line.\r\n' > "$crlf_body"
+printf '<!-- CURSOR_AGENT_PR_BODY_BEGIN -->\r\nHello.\r\n<!-- CURSOR_AGENT_PR_BODY_END -->\r\n' > "$crlf_marked_body"
+printf 'Hello.\r\n' > "$crlf_clean_body"
 printf 'Someone edited this body in between.\n\nCloses #13.\n' > "$changed_body"
 
 printf '== help ==\n'
@@ -368,6 +376,10 @@ expect_out_has "help: states no history rewriting" "never rewrites commit histor
 expect_out_has "help: states hook install is manual" "Install the hook by hand"
 expect_out_has "help: names core.hooksPath" "core.hooksPath"
 expect_out_has "help: names the write gate" "only flag that writes to GitHub"
+expect_out_has "help: warns a bare positional file is edited in place" \
+  "Warning: a bare positional MSGFILE is edited in"
+expect_out_has "help: points at --file for a read-only clean" \
+  "without modifying it, use --file PATH"
 expect_gh_calls "help: never calls gh" 0
 expect_git_calls "help: never calls git" 0
 
@@ -427,6 +439,12 @@ expect_out_file_eq "body: markers and footer are cleaned" "$body_clean_fixture"
 expect_gh_calls "body: never calls gh" 0
 expect_git_calls "body: never calls git" 0
 expect_no_err "body: a clean run prints no stderr"
+
+cp "$body_fixture" "$in_file"
+run_check --file "$in_file"
+expect_status "file form: a marked input exits 0" 0
+expect_files_eq "file form: the input file itself is never modified" \
+  "$in_file" "$body_fixture"
 
 run_check < "$body_fixture"
 expect_status "stdin: a marked body on stdin exits 0" 0
@@ -571,6 +589,11 @@ expect_file_is "hook: the trailer is dropped before the commit exists" "$msg_fil
 Add the footer cleaner.
 EOF
 expect_err "hook: the clean is reported" "cleaned the commit message"
+case "$err" in
+  *"bare positional"*)
+    bad "hook explicit: no bare-positional warning for --commit-msg" "$err" ;;
+  *) ok "hook explicit: no bare-positional warning for --commit-msg" ;;
+esac
 expect_git_calls "hook: git is asked only for the author identity" 1
 expect_gh_calls "hook: never calls gh" 0
 
@@ -580,6 +603,10 @@ expect_status "hook positional: the bare file argument exits 0" 0
 expect_file_is "hook positional: same clean as --commit-msg" "$msg_file" <<'EOF'
 Add the footer cleaner.
 EOF
+expect_err "hook positional: editing in place is warned about" \
+  "bare positional argument, treated as a commit-msg hook message file and edited in place"
+expect_err "hook positional: the warning names the read-only form" \
+  "use --file PATH to clean a file to stdout without modifying it"
 
 printf 'Add the footer cleaner.\n\nCo-authored-by: Someone Else <other@example.com>\nCo-authored-by: Example Person <cloud-agent@example.com>\n' > "$msg_file"
 run_hook --commit-msg "$msg_file"
@@ -748,6 +775,41 @@ expect_status "pr apply plain: exits 0" 0
 expect_err "pr apply plain: nothing to clean is named" "nothing to clean"
 expect_gh_calls "pr apply plain: one read only" 1
 expect_gh_never "pr apply plain: no write call" "pr edit"
+CAF_VIEW_BODY=""
+
+CAF_VIEW_BODY="$plain_no_nl_body"
+run_check --pr 7 --repo "$repo_slug"
+expect_status "pr byte-exact dry run: exits 0" 0
+expect_out_file_eq "pr byte-exact dry run: no newline is added to a clean body" \
+  "$plain_no_nl_body"
+expect_gh_calls "pr byte-exact dry run: one read only" 1
+expect_gh_never "pr byte-exact dry run: no write call" "pr edit"
+
+CAF_VIEW_BODY="$plain_no_nl_body"
+run_check --pr 7 --repo "$repo_slug" --apply
+expect_status "pr byte-exact apply: exits 0" 0
+expect_out_file_eq "pr byte-exact apply: a clean body comes back byte-for-byte" \
+  "$plain_no_nl_body"
+expect_err "pr byte-exact apply: nothing to clean is named" "nothing to clean"
+expect_gh_calls "pr byte-exact apply: one read, nothing written" 1
+expect_gh_never "pr byte-exact apply: no write call" "pr edit"
+CAF_VIEW_BODY=""
+
+CAF_VIEW_BODY="$crlf_body"
+run_check --pr 7 --repo "$repo_slug" --apply
+expect_status "pr crlf apply: exits 0" 0
+expect_out_file_eq "pr crlf apply: a clean CRLF body comes back byte-for-byte" \
+  "$crlf_body"
+expect_gh_calls "pr crlf apply: one read, nothing written" 1
+expect_gh_never "pr crlf apply: no write call" "pr edit"
+CAF_VIEW_BODY=""
+
+CAF_VIEW_BODY="$crlf_marked_body"
+run_check --pr 7 --repo "$repo_slug"
+expect_status "pr crlf dry run: exits 0" 0
+expect_out_file_eq "pr crlf dry run: markers go and CR endings stay" \
+  "$crlf_clean_body"
+expect_gh_never "pr crlf dry run: no write call" "pr edit"
 CAF_VIEW_BODY=""
 
 CAF_VIEW_BODY="$body_fixture"

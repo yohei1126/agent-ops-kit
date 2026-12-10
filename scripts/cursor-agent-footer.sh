@@ -37,7 +37,11 @@ Modes:
                    commit message file as its first argument, and the
                    message file is cleaned in place, before the commit
                    exists. --commit-msg MSGFILE is the same form spelled
-                   out. When the author identity cannot be read there,
+                   out. Warning: a bare positional MSGFILE is edited in
+                   place too, because the hook receives the message file
+                   that way and the two cannot be told apart. To clean a file
+                   to stdout without modifying it, use --file PATH.
+                   When the author identity cannot be read there,
                    trailers are kept and a note is printed.
   --pr N with      Reads one pull request body with gh and prints the
   --repo S/R       cleaned body. Nothing is written to GitHub unless
@@ -369,6 +373,7 @@ apply=0
 check=0
 author_email=""
 have_author_email=0
+bare_positional=0
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -445,6 +450,7 @@ while [ "$#" -gt 0 ]; do
         [ "$have_commit_msg" -eq 0 ] || usage_error "only one message file is allowed"
         commit_msg_arg="$1"
         have_commit_msg=1
+        bare_positional=1
         shift
       done
       ;;
@@ -455,6 +461,7 @@ while [ "$#" -gt 0 ]; do
       [ "$have_commit_msg" -eq 0 ] || usage_error "only one message file is allowed"
       commit_msg_arg="$1"
       have_commit_msg=1
+      bare_positional=1
       shift
       ;;
   esac
@@ -497,13 +504,7 @@ if [ "$have_author_email" -eq 1 ]; then
 fi
 
 work_tmp=""
-# shellcheck disable=SC2317  # called from the EXIT trap below
-cleanup_temp() {
-  if [ -n "$work_tmp" ]; then
-    rm -rf "$work_tmp"
-  fi
-}
-trap 'cleanup_temp' EXIT
+trap 'if [ -n "$work_tmp" ]; then rm -rf "$work_tmp" || :; fi' EXIT
 work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/cursor-agent-footer.XXXXXX")"
 
 command -v awk >/dev/null 2>&1 || usage_error "awk is required"
@@ -556,7 +557,7 @@ if [ "$have_pr" -eq 1 ]; then
       cat "$work_tmp/gh.err" >&2
       exit 3
     fi
-    if ! printf '%s\n' "$json" | jq -r '.body // ""' > "$out" 2>/dev/null; then
+    if ! printf '%s\n' "$json" | jq -rj '.body // ""' > "$out" 2>/dev/null; then
       printf '%s: gh returned unusable JSON for pull request %s\n' \
         "$script" "$pr_arg" >&2
       exit 3
@@ -604,6 +605,12 @@ if [ "$have_pr" -eq 1 ]; then
     printf '%s: the pull request %s body changed while it was being read; nothing was written, re-run the command\n' \
       "$script" "$pr_arg" >&2
     exit 1
+  fi
+
+  if cmp -s "$body_first" "$body_clean"; then
+    printf '%s: pull request %s body unchanged after cleaning; nothing was written\n' \
+      "$script" "$pr_arg" >&2
+    exit 0
   fi
 
   if ! gh pr edit "$pr_arg" --repo "$repo_arg" --body-file "$body_clean" \
@@ -679,6 +686,10 @@ if ! awk -v aemail="${author_email:-}" -v hookmode="$hookmode" \
 fi
 if cmp -s "$commit_msg_arg" "$clean_file"; then
   exit 0
+fi
+if [ "$bare_positional" -eq 1 ] && [ "${0##*/}" != "commit-msg" ]; then
+  printf '%s: warning: %s is a bare positional argument, treated as a commit-msg hook message file and edited in place; use --file PATH to clean a file to stdout without modifying it\n' \
+    "$script" "$commit_msg_arg" >&2
 fi
 mv -f "$clean_file" "$commit_msg_arg"
 printf '%s: cleaned the commit message (%s finding(s) removed)\n' \

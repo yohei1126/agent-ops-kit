@@ -52,8 +52,10 @@ scripts/cursor-agent-footer.sh --pr 7 --repo OWNER/REPO --apply
 ```
 
 The first command is a dry run: it reads the body with gh, prints the cleaned
-body, and changes nothing on GitHub. `--apply` reads the body again before
-writing and refuses when it changed in between, so a concurrent edit is never
+body, and changes nothing on GitHub. A body with nothing to clean is printed
+byte-for-byte as read, including a missing trailing newline or CRLF line
+endings, and `--apply` writes nothing for it. `--apply` reads the body again
+before writing and refuses when it changed in between, so a concurrent edit is never
 clobbered. The cleaned body reaches GitHub through a body file, never on the
 command line. Nothing else is touched: the script never edits labels, posts
 comments, marks a pull request ready, merges, or closes.
@@ -63,6 +65,13 @@ comments, marks a pull request ready, merges, or closes.
 The hook form cleans the commit message file in place, so the redundant
 trailer is gone before the commit exists and no history rewrite is ever
 needed. Install it by hand; the script never installs itself.
+
+Warning: a bare positional file argument is treated the same way, because git
+passes the message file to the hook that way and the two cannot be told
+apart, so `scripts/cursor-agent-footer.sh somefile` edits `somefile` in place
+instead of printing to stdout, and the script warns on stderr before it does.
+To clean a file to stdout without modifying it, use `--file PATH` as shown
+under Clean or check text above.
 
 ```bash
 mkdir -p .git/hooks
