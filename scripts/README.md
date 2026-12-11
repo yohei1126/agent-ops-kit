@@ -41,6 +41,13 @@ workstation login instead, the launcher
 [`scripts/commandcode-wrapper.sh`](commandcode-wrapper.sh) checks the login
 and starts the adapter with it; see `scripts/commandcode-wrapper.sh --help`.
 
+## Start agy from a maintainer-applied label
+
+[`agy-label-launch.sh`](agy-label-launch.sh) polls one repository and runs agy
+on at most one Issue per launch, only when an allowed actor added the label
+after review, and stops at a draft pull request. See
+[`../docs/agy-label-launcher.md`](../docs/agy-label-launcher.md).
+
 ## Run launch and collection in two workstation shell calls
 
 Write long briefs on the Grok box and `CopyFromBox` them into `$HOME/agy-inbox/`

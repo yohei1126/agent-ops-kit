@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Minimal Fireworks answer probe for the OpenCode adapter. Only the fixed
+# reason is written to stderr on failure; provider output stays in a temp dir.
+{ set +x; } 2>/dev/null
+unset BASH_XTRACEFD
+set -u
+umask 077
+
+fail() {
+  printf '%s\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  printf 'Usage: scripts/agents/opencode/probe --model <id>\n'
+  exit 0
+fi
+if [ "$#" -ne 2 ] || [ "$1" != "--model" ] || [ -z "$2" ]; then
+  fail no-probe 2
+fi
+
+model="$2"
+case "$model" in
+  fireworks-ai/accounts/*) model="${model#fireworks-ai/}" ;;
+  accounts/*) ;;
+  *) fail provider-error 2 ;;
+esac
+
+adapter_dir="$(cd "$(dirname "$0")" && pwd -P)" || fail no-probe
+scripts_dir="$(cd "$adapter_dir/../.." && pwd -P)" || fail no-probe
+launcher="$scripts_dir/fireworks-flex.sh"
+if [ ! -f "$launcher" ] || [ ! -x "$launcher" ]; then
+  fail no-probe
+fi
+
+tmpd="$(mktemp -d "${TMPDIR:-/tmp}/opencode-probe.XXXXXX")" || fail provider-error
+# shellcheck disable=SC2317,SC2329 # invoked by the EXIT trap
+cleanup() {
+  if [ -n "${tmpd:-}" ]; then
+    rm -rf -- "$tmpd"
+  fi
+}
+trap cleanup EXIT
+printf 'Reply with exactly one word: ready.\n' >"$tmpd/prompt.txt"
+
+status=0
+"$launcher" --prompt-file "$tmpd/prompt.txt" --out "$tmpd/answer.txt" \
+  --model "$model" --max-tokens 1 --reasoning-effort none \
+  --allow-length-with-content >"$tmpd/launcher.out" 2>"$tmpd/launcher.err" || status=$?
+
+if [ "$status" -eq 0 ]; then
+  if [ -f "$tmpd/answer.txt" ] && grep -q '[^[:space:]]' "$tmpd/answer.txt"; then
+    exit 0
+  fi
+  fail empty
+fi
+
+err="$(LC_ALL=C tr '[:upper:]' '[:lower:]' <"$tmpd/launcher.err")"
+case "$err" in
+  *"empty answer"*) fail empty ;;
+esac
+case "$err" in
+  *"insufficient credit"* | *"credit balance"* | *"payment required"* | *"http 402"*)
+    fail credit
+    ;;
+  *"fireworks_api_key is not set"* | *"http 401"* | *"http 403"* | *"unauthorized"* | *"invalid api key"*)
+    fail auth
+    ;;
+  *"quota"* | *"rate limit"* | *"rate-limit"* | *"http 429"*)
+    fail quota
+    ;;
+  *"curl: (28)"* | *"http 408"* | *"http 504"* | *"timed out"* | *"timeout"*)
+    fail timeout
+    ;;
+  *)
+    fail provider-error
+    ;;
+esac
