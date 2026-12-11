@@ -82,11 +82,10 @@ Operators who:
 - [`docs/event-stream.md`](docs/event-stream.md) defines the v1 NDJSON event
   record schema and job-state projection for agent, runner, and model-check
   interactions.
-- [`docs/cursor-agent-footer.md`](docs/cursor-agent-footer.md) covers the
-  script that strips the pull request body markers, the footer block, and the
-  redundant `Co-authored-by` trailer that Cursor cloud agents add, with the
-  read-only default, the pull request `--apply` write gate, and the
-  `commit-msg` hook that removes the trailer before the commit exists.
+- [`scripts/cursor-agent-footer.sh`](scripts/cursor-agent-footer.sh) strips the
+  Cursor cloud-agent markers, footer, and self `Co-authored-by` trailer from
+  pull request bodies and commit messages; CI fails a pull request that carries
+  them.
 - [`docs/lane-tally.md`](docs/lane-tally.md) explains the machine tally of
   recommended versus actual lane per merged pull request, so a RETRO does not
   need lane lines.
