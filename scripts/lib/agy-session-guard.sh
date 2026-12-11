@@ -91,7 +91,7 @@ agy_session_acquire() {
       # A launcher that died inside the mutex leaves it behind; break one
       # that is over a minute old and try again.
       if [ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
-        rmdir -- "$mutex" 2>/dev/null || true
+        rm -rf -- "$mutex"
         tries=0
         continue
       fi
@@ -119,7 +119,7 @@ agy_session_acquire() {
       fi
     fi
   fi
-  rmdir -- "$mutex" 2>/dev/null || true
+  rm -rf -- "$mutex"
   if [ "$status" = 0 ]; then
     agy_session_lock_path="$lock"
   fi
