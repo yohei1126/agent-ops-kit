@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr"
+implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr instruction-hygiene"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -59,6 +59,8 @@ usage() {
     '                   characters. Env: DEV_LOOP_EXPECT_HEAD.' \
     '  --issue-file <path> With --check loop-intake: Issue body file to check.' \
     '                   Exits 1 on any FAIL, with or without --strict.' \
+    '  --body-file <path>  With --check instruction-hygiene: pull request body file.' \
+    '                   Needs three labeled lines with real text; exits 1 on any FAIL.' \
     '  -h, --help       Show this help.' \
     '' \
     'Review gates (fail closed: any FAIL exits 1, with or without --strict):' \
@@ -103,7 +105,7 @@ usage() {
     'Exit codes: 0 pass or advisory, 1 strict failure, a hard preflight' \
     'miss (G1, npm-ci, node-pin, including --check npm-ci and' \
     '--check node-pin), or a FAIL from review-ready, review-citations,' \
-    'model-check-fresh, loop-intake, or checkable-pr, 2 usage or config error, 3 required' \
+    'model-check-fresh, loop-intake, checkable-pr, or instruction-hygiene, 2 usage or config error, 3 required' \
     'command missing or gh read failure.'
 }
 
@@ -135,6 +137,8 @@ run_arg=""
 have_run_flag=0
 issue_file_arg=""
 have_issue_file_flag=0
+body_file_arg=""
+have_body_file_flag=0
 want_help=0
 
 deploy_hash_url=""
@@ -552,6 +556,24 @@ while [ $# -gt 0 ]; do
       have_issue_file_flag=1
       shift
       ;;
+    --body-file)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        printf 'dev-loop-gate: --body-file needs a path\n' >&2
+        exit 2
+      fi
+      body_file_arg="$2"
+      have_body_file_flag=1
+      shift 2
+      ;;
+    --body-file=*)
+      body_file_arg="${1#--body-file=}"
+      if [ -z "$body_file_arg" ]; then
+        printf 'dev-loop-gate: --body-file needs a path\n' >&2
+        exit 2
+      fi
+      have_body_file_flag=1
+      shift
+      ;;
     -h|--help)
       want_help=1
       shift
@@ -639,6 +661,13 @@ fi
 if [ "$have_issue_file_flag" = 1 ]; then
   if [ "$have_check" = 0 ] || [ "$check_id" != "loop-intake" ]; then
     printf 'dev-loop-gate: --issue-file needs --check loop-intake\n' >&2
+    exit 2
+  fi
+fi
+
+if [ "$have_body_file_flag" = 1 ]; then
+  if [ "$have_check" = 0 ] || [ "$check_id" != "instruction-hygiene" ]; then
+    printf 'dev-loop-gate: --body-file needs --check instruction-hygiene\n' >&2
     exit 2
   fi
 fi
@@ -733,6 +762,8 @@ row() { printf '%-4s %-30s %-6s %s\n' "$1" "$2" "$3" "$4"; }
 . "$script_dir/lib/loop-intake.sh"
 # shellcheck source=scripts/lib/checkable-pr.sh
 . "$script_dir/lib/checkable-pr.sh"
+# shellcheck source=scripts/lib/instruction-hygiene.sh
+. "$script_dir/lib/instruction-hygiene.sh"
 
 run_table() {
   local status=0 any_fail=0
@@ -1294,6 +1325,10 @@ case "$check_id" in
     ;;
   checkable-pr)
     run_checkable_pr
+    exit $?
+    ;;
+  instruction-hygiene)
+    run_instruction_hygiene
     exit $?
     ;;
   pr-state)

@@ -342,7 +342,7 @@ launch_issue() {
     printf 'Work only inside %s. Implement only what its Done when section requires, and add or update tests. ' "$wt_real"
     printf 'Keep shell scripts compatible with bash 3.2. Run each shell command as one plain command with absolute paths; do not use export, cd with &&, shell variables, command substitution, env, eval or xargs. '
     printf 'Do not run git add, git commit, git push or gh. Do not touch .github/ or any file holding secrets. '
-    printf 'When finished, write exactly three bullets to %s: which instruction files and skills you actually opened; which sentences you did not follow or that got in your way; which rules could be replaced by a lint or a test. ' "$wt_real/.agy-issue/notes.md"
+    printf 'When finished, write exactly three lines to %s, each starting with its label and a colon and then real text, or none: "Instruction files and skills opened:" (the files and skills you actually opened); "Text ignored or in the way:" (sentences you did not follow or that got in your way); "Rules that could become a lint or a test:" (rules a lint or a test could replace). ' "$wt_real/.agy-issue/notes.md"
     printf 'Then reply with a short summary.\n'
   } >"$prompt"
 
@@ -474,7 +474,7 @@ launch_issue() {
       printf '\n```\n'
     else
       printf -- '- Instruction files and skills opened: not reported.\n'
-      printf -- '- Sentences not followed or in the way: not reported.\n'
+      printf -- '- Text ignored or in the way: not reported.\n'
       printf -- '- Rules that could become a lint or a test: not reported.\n'
     fi
     printf '\nDraft opened by the label launcher. Run %s, %s seconds. The maintainer reviews it and decides; the launcher never marks it ready or merges it.\n' "$run_id" "$secs"

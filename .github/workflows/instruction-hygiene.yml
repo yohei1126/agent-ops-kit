@@ -1,0 +1,68 @@
+# Check that a pull request body records the three instruction-hygiene lines,
+# and test that check on Linux and on macOS /bin/bash 3.2. A separate workflow
+# keeps the dev-loop-gate.yml file lists free of merge conflicts.
+name: Instruction hygiene
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+
+jobs:
+  pr-body:
+    name: instruction-hygiene
+    # Dependabot bodies are generated and carry no agent notes.
+    if: github.event_name == 'pull_request' && github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check the pull request body
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          printf '%s\n' "$PR_BODY" > "$RUNNER_TEMP/pr-body.md"
+          scripts/dev-loop-gate.sh --check instruction-hygiene --body-file "$RUNNER_TEMP/pr-body.md"
+
+  linux:
+    name: instruction-hygiene-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        run: bash -n scripts/dev-loop-gate.sh scripts/lib/instruction-hygiene.sh scripts/tests/test_instruction_hygiene.sh
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/dev-loop-gate.sh scripts/lib/instruction-hygiene.sh scripts/tests/test_instruction_hygiene.sh
+
+      - name: Run instruction-hygiene tests
+        run: bash scripts/tests/test_instruction_hygiene.sh
+
+  macos:
+    name: instruction-hygiene-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: /bin/bash -n scripts/dev-loop-gate.sh scripts/lib/instruction-hygiene.sh scripts/tests/test_instruction_hygiene.sh
+
+      - name: Run instruction-hygiene tests with bash 3.2
+        run: /bin/bash scripts/tests/test_instruction_hygiene.sh
