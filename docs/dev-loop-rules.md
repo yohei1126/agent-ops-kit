@@ -112,13 +112,6 @@ Verify deliverables thoroughly before presenting completion reports:
 - **Operator owns draft and ready transitions**: agents never change a pull
   request's draft or ready state; the operator owns it, and every coding brief
   says so.
-- **Full suites run outside time-boxed agent jobs**: when a coding lane has a
-  hard time limit, the job runs only targeted tests, and the full suite runs in
-  CI or a separate step.
-- **Instruction hygiene in every hand-off**: the pull request body or RETRO
-  lists the instruction files and skills actually opened, the text that was
-  ignored or got in the way, and the rules that could become lints or tests.
-  A full ablation runs only monthly or when deletion candidates pile up.
 
 ## Deploy and publish setup
 
