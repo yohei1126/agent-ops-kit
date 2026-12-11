@@ -1,6 +1,7 @@
 EXIT=0
 ARGV
 --- ATTEMPT 1 ---
+--new-project
 --project
 @HOME@/agy-work/repo
 --model
@@ -10,6 +11,7 @@ gemini-4-carbon-medium
 -p
 Update the docs.
 --- ATTEMPT 2 ---
+--new-project
 --project
 @HOME@/agy-work/repo
 --model

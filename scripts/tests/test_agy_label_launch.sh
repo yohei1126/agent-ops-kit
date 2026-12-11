@@ -360,6 +360,30 @@ check "live lock exits 0" [ "$status" -eq 0 ]
 check "live lock starts no agy" [ "$(agy_runs)" = 0 ]
 check "live lock is left in place" [ -d "$HOME/.agent-ops/agy-label/lock.d" ]
 
+# 10b. A live session on the Issue worktree refuses the launch, names the
+# tree, and starts no agy.
+reset_case
+add_issue 5 "$good_body"
+label_events 5 "[$(ev 101 labeled maint 2026-12-01T00:00:00Z)]"
+tree_held="$HOME/agy-work/kit-issue-5"
+# A background shell stands in for the other launcher and holds the tree lock.
+/bin/bash -c '. "$1"; agy_session_lock_dir="$2"; agy_session_acquire "$3" && exec sleep 60' _ \
+  "$repo_root/scripts/lib/agy-session-guard.sh" "$HOME/.agent-ops/agy-label/session-locks" "$tree_held" &
+holder_pid=$!
+waited=0
+while [ -z "$(ls "$HOME/.agent-ops/agy-label/session-locks" 2>/dev/null)" ] && [ "$waited" -lt 100 ]; do
+  sleep 0.1
+  waited=$((waited + 1))
+done
+run_launcher
+kill "$holder_pid" 2>/dev/null || true
+wait "$holder_pid" 2>/dev/null || true
+check "a live tree session exits 1" [ "$status" -eq 1 ]
+check "a live tree session starts no agy" [ "$(agy_runs)" = 0 ]
+check "a live tree session is logged with the tree" has "$HOME/.agent-ops/agy-label/launcher.log" "$tree_held"
+check "a live tree session is recorded as a launch error" has "$state" "$(printf '\t101\terror-agy-launch\t')"
+rm -rf "$HOME/.agent-ops/agy-label/session-locks" "$HOME/agy-work/kit-issue-5"
+
 # 11. Dry run: nothing launched, no run folder.
 reset_case
 add_issue 5 "$good_body"

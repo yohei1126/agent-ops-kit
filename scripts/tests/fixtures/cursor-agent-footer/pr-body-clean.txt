@@ -1,0 +1,6 @@
+Adds a shared checklist lane for the weekly sweep and records the decision
+in the shared rules file.
+
+Closes #59.
+
+(part of #54)

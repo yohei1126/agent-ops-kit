@@ -1,6 +1,7 @@
 EXIT=0
 ARGV
 --- ATTEMPT 1 ---
+--new-project
 --project
 @RUN@/run-review-stall
 --model
@@ -16,6 +17,7 @@ accept-edits
 --print
 Update the docs.
 --- ATTEMPT 2 ---
+--new-project
 --project
 @RUN@/run-review-stall
 --model
