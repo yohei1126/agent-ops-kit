@@ -1,6 +1,7 @@
 EXIT=0
 ARGV
 --- ATTEMPT 1 ---
+--new-project
 --project
 @RUN@/run-review-literal-dry-run
 --model

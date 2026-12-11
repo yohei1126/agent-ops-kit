@@ -47,6 +47,7 @@ cp "$repo_root/scripts/agy-docs-launch.sh" "$copy_root/scripts/"
 cp "$repo_root/scripts/agents/agy/run" "$copy_root/scripts/agents/agy/"
 cp "$repo_root/scripts/lib/agy-settings-check.sh" "$copy_root/scripts/lib/"
 cp "$repo_root/scripts/lib/launch-run.sh" "$copy_root/scripts/lib/"
+cp "$repo_root/scripts/lib/agy-session-guard.sh" "$copy_root/scripts/lib/"
 cp "$repo_root/scripts/lib/agy-launch-run.sh" "$copy_root/scripts/lib/"
 copy_template="$copy_root/scripts/templates/agy-docs-settings.json"
 
