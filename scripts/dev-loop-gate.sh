@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr"
+implemented_check_ids="agent-git exit-code-selfcmp line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -93,6 +93,10 @@ usage() {
     'Opt out with an HTML comment <!-- docs-usage-dup:allow --> before one fenced' \
     'block, or up to an HTML comment <!-- docs-usage-dup:end -->. With --strict,' \
     'a hit exits 1; without it, hits are advisory and the exit stays 0.' \
+    '' \
+    'exit-code-selfcmp: fails a tracked shell test script that compares a variable' \
+    'to itself in an exit-status assertion. With --strict, a hit exits 1; without' \
+    'it, hits are advisory and the exit stays 0.' \
     '' \
     'gate.config.json consumer keys (passed via --config):' \
     '  markdown.include / markdown.exclude: arrays of repo-relative dir prefixes' \
@@ -713,6 +717,8 @@ row() { printf '%-4s %-30s %-6s %s\n' "$1" "$2" "$3" "$4"; }
 . "$script_dir/lib/agent-git.sh"
 # shellcheck source=scripts/lib/docs-usage-dup.sh
 . "$script_dir/lib/docs-usage-dup.sh"
+# shellcheck source=scripts/lib/exit-code-selfcmp.sh
+. "$script_dir/lib/exit-code-selfcmp.sh"
 # shellcheck source=scripts/lib/md-hygiene.sh
 . "$script_dir/lib/md-hygiene.sh"
 # shellcheck source=scripts/lib/model-ids.sh
@@ -1270,6 +1276,10 @@ case "$check_id" in
     ;;
   docs-usage-dup)
     run_docs_usage_dup
+    exit $?
+    ;;
+  exit-code-selfcmp)
+    run_exit_code_selfcmp
     exit $?
     ;;
   prose-dashes)
