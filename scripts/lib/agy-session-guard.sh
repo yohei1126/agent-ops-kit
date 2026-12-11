@@ -12,9 +12,12 @@
 # attempt, so a launcher cannot skip the argument check. A launcher takes the
 # per-tree lock by starting through agy_session_run instead of launch_run_run.
 #
-# The lock is a directory under agy_session_lock_dir holding the launcher PID.
-# A lock whose PID is no longer alive is stale and is replaced. Liveness is
-# kill -0 only. Compatible with macOS bash 3.2 and Linux bash 5.
+# The lock is a symlink under agy_session_lock_dir whose target is the launcher
+# PID, so it is created atomically with its content and a competing launcher
+# never reads a half-written lock. A lock whose PID is no longer alive is stale
+# and is replaced, under a short-lived mutex directory so that racing launchers
+# cannot both take it. Liveness is kill -0 only. Compatible with macOS bash 3.2
+# and Linux bash 5.
 # shellcheck shell=bash
 
 # Set by the launcher before agy_session_run. Keep it outside the write root
@@ -34,8 +37,8 @@ agy_session_check_args() {
   local seen_new=0
   for arg in "$@"; do
     case "$arg" in
-      --continue | --continue=* | -c)
-        agy_session_die "--continue is not allowed: every agy run starts a fresh --new-project session"
+      --continue | --continue=* | -c | --conversation | --conversation=*)
+        agy_session_die "$arg is not allowed: --continue and resuming a conversation are refused; every agy run starts a fresh --new-project session"
         return 1
         ;;
       --new-project)
@@ -57,10 +60,11 @@ launch_run_check_args() {
 
 # agy_session_acquire <working-tree>
 # Takes the per-tree lock for this launcher. Returns 1 when a live session
-# already holds the tree.
+# already holds the tree. The check-and-take runs under a short-lived mutex
+# directory, so two launchers racing for a free or stale lock cannot both win.
 agy_session_acquire() {
   local tree="$1"
-  local key lock holder
+  local key lock mutex holder tries status
 
   if [ -z "$tree" ] || [ -z "$agy_session_lock_dir" ]; then
     agy_session_die "internal error: no working tree or lock directory"
@@ -78,32 +82,53 @@ agy_session_acquire() {
   key="${key//\//_s}"
   key="${key//[!A-Za-z0-9._-]/_x}"
   lock="$agy_session_lock_dir/$key"
+  mutex="$lock.mutex"
 
-  if ! mkdir -- "$lock" 2>/dev/null; then
-    holder="$(tr -d '[:space:]' <"$lock/pid" 2>/dev/null || true)"
+  tries=0
+  until mkdir -- "$mutex" 2>/dev/null; do
+    tries=$((tries + 1))
+    if [ "$tries" -ge 100 ]; then
+      # A launcher that died inside the mutex leaves it behind; break one
+      # that is over a minute old and try again.
+      if [ -n "$(find "$mutex" -maxdepth 0 -mmin +1 2>/dev/null)" ]; then
+        rmdir -- "$mutex" 2>/dev/null || true
+        tries=0
+        continue
+      fi
+      agy_session_die "could not take the lock mutex for working tree $tree: $mutex"
+      return 1
+    fi
+    sleep 0.1
+  done
+
+  status=0
+  if ! ln -s "$$" "$lock" 2>/dev/null; then
+    holder="$(readlink "$lock" 2>/dev/null || true)"
     case "$holder" in
       '' | *[!0-9]*) holder="" ;;
     esac
     if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then
       agy_session_die "working tree $tree already has a live agy session (launcher PID $holder); one session per working tree"
-      return 1
-    fi
-    # Stale lock: the launcher that held it is gone.
-    rm -rf -- "$lock"
-    if ! mkdir -- "$lock" 2>/dev/null; then
-      agy_session_die "working tree $tree already has a live agy session; one session per working tree"
-      return 1
+      status=1
+    else
+      # Stale lock: the launcher that held it is gone.
+      rm -f -- "$lock"
+      ln -s "$$" "$lock" 2>/dev/null || status=1
+      if [ "$status" != 0 ]; then
+        agy_session_die "working tree $tree already has a live agy session; one session per working tree"
+      fi
     fi
   fi
-  printf '%s\n' "$$" >"$lock/pid"
-  printf '%s\n' "$tree" >"$lock/tree"
-  agy_session_lock_path="$lock"
-  return 0
+  rmdir -- "$mutex" 2>/dev/null || true
+  if [ "$status" = 0 ]; then
+    agy_session_lock_path="$lock"
+  fi
+  return "$status"
 }
 
 agy_session_release() {
   if [ -n "$agy_session_lock_path" ]; then
-    rm -rf -- "$agy_session_lock_path"
+    rm -f -- "$agy_session_lock_path"
     agy_session_lock_path=""
   fi
   return 0

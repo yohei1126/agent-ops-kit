@@ -84,6 +84,7 @@ printf '== argument check ==\n'
 . "$guard"
 check "fresh session args pass" agy_session_check_args --new-project -p x
 check "--continue is refused" bash -c ". '$guard'; ! agy_session_check_args --new-project --continue" 2>/dev/null
+check "--conversation is refused" bash -c ". '$guard'; ! agy_session_check_args --new-project --conversation abc" 2>/dev/null
 check "-c is refused" bash -c ". '$guard'; ! agy_session_check_args --new-project -c" 2>/dev/null
 check "--continue=value is refused" bash -c ". '$guard'; ! agy_session_check_args --new-project --continue=1" 2>/dev/null
 check "a missing --new-project is refused" bash -c ". '$guard'; ! agy_session_check_args -p x" 2>/dev/null
@@ -193,6 +194,14 @@ case "$err" in
 esac
 check "the refused launch started no agy" [ "$(agy_runs)" = 1 ]
 
+run_adapter --mode review --model test-model -- run-held "$test_home/agy-work/repo" "$brief"
+check "a review on the held tree is refused" [ "$status" -ne 0 ]
+case "$err" in
+  *"$tree_repo"*"live agy session"*) ok "the review refusal names the working tree" ;;
+  *) bad "the review refusal names the working tree" "got: $err" ;;
+esac
+check "the refused review started no agy" [ "$(agy_runs)" = 1 ]
+
 run_adapter --mode docs --model test-model -- other-repo "$brief" stem-other
 expect_code "a different working tree is not blocked" 0 "$status"
 
@@ -210,16 +219,37 @@ sleep 0 &
 dead_pid=$!
 wait "$dead_pid"
 stale_key="$(printf '%s' "/tmp/stale-tree" | sed -e 's#_#_u#g' -e 's#/#_s#g')"
-mkdir -p "$lock_dir/$stale_key"
-printf '%s\n' "$dead_pid" >"$lock_dir/$stale_key/pid"
+ln -s "$dead_pid" "$lock_dir/$stale_key"
 # Read by agy_session_acquire in the sourced guard.
 # shellcheck disable=SC2034
 agy_session_lock_dir="$lock_dir"
 check "a lock held by a dead PID is replaced" agy_session_acquire /tmp/stale-tree
-check "the new lock records this launcher" [ "$(cat "$lock_dir/$stale_key/pid")" = "$$" ]
+check "the new lock records this launcher" [ "$(readlink "$lock_dir/$stale_key")" = "$$" ]
 check "a live lock refuses a second acquire" bash -c ". '$guard'; agy_session_lock_dir='$lock_dir'; ! agy_session_acquire /tmp/stale-tree" 2>/dev/null
 agy_session_release
-check "release removes the lock" [ ! -e "$lock_dir/$stale_key" ]
+check "release removes the lock" [ ! -L "$lock_dir/$stale_key" ]
+
+printf '== racing launchers: exactly one wins the tree ==\n'
+race_dir="$work_tmp/race-locks"
+for round in fresh stale; do
+  rm -rf "$race_dir"
+  mkdir -p "$race_dir"
+  : >"$work_tmp/winners"
+  if [ "$round" = stale ]; then
+    ln -s "$dead_pid" "$race_dir/_stmp_srace-tree"
+  fi
+  race_pids=""
+  # shellcheck disable=SC2034
+  for n in 1 2 3 4 5 6 7 8; do
+    /bin/bash -c '. "$1"; agy_session_lock_dir="$2"; if agy_session_acquire /tmp/race-tree 2>/dev/null; then echo won >>"$3"; sleep 3; fi' \
+      _ "$guard" "$race_dir" "$work_tmp/winners" &
+    race_pids="$race_pids $!"
+  done
+  for p in $race_pids; do
+    wait "$p"
+  done
+  check "$round lock: exactly one racing launcher wins" [ "$(wc -l <"$work_tmp/winners" | tr -d ' ')" = 1 ]
+done
 
 printf '== every launcher goes through the guard ==\n'
 for f in "$repo_root/scripts/agents/agy/run" "$repo_root/scripts/agy-label-launch.sh"; do

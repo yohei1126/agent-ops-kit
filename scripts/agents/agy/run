@@ -669,7 +669,7 @@ run_review() {
   fi
 
   agy_session_lock_dir="$HOME/agy-inbox/.session-locks"
-  if ! agy_session_run "$run_real"; then
+  if ! agy_session_run "$repo_real"; then
     exit 1
   fi
 }

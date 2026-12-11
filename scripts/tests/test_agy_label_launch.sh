@@ -369,7 +369,7 @@ tree_held="$HOME/agy-work/kit-issue-5"
   "$repo_root/scripts/lib/agy-session-guard.sh" "$HOME/.agent-ops/agy-label/session-locks" "$tree_held" &
 holder_pid=$!
 waited=0
-while [ -z "$(ls "$HOME/.agent-ops/agy-label/session-locks"/*/pid 2>/dev/null)" ] && [ "$waited" -lt 100 ]; do
+while [ -z "$(ls "$HOME/.agent-ops/agy-label/session-locks" 2>/dev/null)" ] && [ "$waited" -lt 100 ]; do
   sleep 0.1
   waited=$((waited + 1))
 done
