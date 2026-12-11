@@ -18,12 +18,14 @@ jobs:
       - name: Checkout
         # v5.1.0. The repository requires a full commit SHA.
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
 
       - name: Check shell syntax
-        run: bash -n scripts/dev-loop-gate.sh scripts/lib/pr-state.sh scripts/lib/docs-sweep.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/lib/deploy-hash.sh scripts/agy-review-launch.sh scripts/agy-docs-launch.sh scripts/agy-docs-collect.sh scripts/lib/agy-settings-check.sh scripts/lib/agy-launch-run.sh scripts/lib/launch-run.sh scripts/lib/agent-config.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/rate-limit-check.sh scripts/worker-deploy.sh scripts/dependabot-red-prs.sh scripts/agent-task-issue.sh scripts/work-graph.sh scripts/tests/test_agy_review_launch.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_pr_state.sh scripts/tests/test_deploy_hash.sh scripts/tests/test_rate_limit_check.sh scripts/tests/test_worker_deploy.sh scripts/tests/test_dependabot_red_prs.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh
+        run: bash -n scripts/dev-loop-gate.sh scripts/lib/pr-state.sh scripts/lib/docs-sweep.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/lib/deploy-hash.sh scripts/agy-review-launch.sh scripts/agy-docs-launch.sh scripts/agy-docs-collect.sh scripts/lib/agy-settings-check.sh scripts/lib/agy-launch-run.sh scripts/lib/launch-run.sh scripts/lib/agent-config.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/rate-limit-check.sh scripts/worker-deploy.sh scripts/dependabot-red-prs.sh scripts/agent-task-issue.sh scripts/work-graph.sh scripts/tests/test_agy_review_launch.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_pr_state.sh scripts/tests/test_deploy_hash.sh scripts/tests/test_rate_limit_check.sh scripts/tests/test_worker_deploy.sh scripts/tests/test_dependabot_red_prs.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/cursor-agent-footer.sh scripts/cursor-agent-footer-pr-check.sh scripts/tests/test_cursor_agent_footer.sh scripts/tests/test_cursor_agent_footer_pr_check.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh scripts/lib/exit-code-selfcmp.sh scripts/tests/test_exit_code_selfcmp.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh
 
       - name: Run shellcheck
-        run: shellcheck -x scripts/dev-loop-gate.sh scripts/lib/pr-state.sh scripts/lib/docs-sweep.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/lib/deploy-hash.sh scripts/agy-review-launch.sh scripts/agy-docs-launch.sh scripts/agy-docs-collect.sh scripts/lib/agy-settings-check.sh scripts/lib/agy-launch-run.sh scripts/lib/launch-run.sh scripts/lib/agent-config.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/rate-limit-check.sh scripts/worker-deploy.sh scripts/dependabot-red-prs.sh scripts/agent-task-issue.sh scripts/work-graph.sh scripts/tests/test_dev_loop_gate.sh scripts/tests/test_agy_review_launch.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_pr_state.sh scripts/tests/test_docs_sweep.sh scripts/tests/test_deploy_hash.sh scripts/tests/test_rate_limit_check.sh scripts/tests/test_worker_deploy.sh scripts/tests/test_dependabot_red_prs.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh
+        run: shellcheck -x scripts/dev-loop-gate.sh scripts/lib/pr-state.sh scripts/lib/docs-sweep.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/lib/deploy-hash.sh scripts/agy-review-launch.sh scripts/agy-docs-launch.sh scripts/agy-docs-collect.sh scripts/lib/agy-settings-check.sh scripts/lib/agy-launch-run.sh scripts/lib/launch-run.sh scripts/lib/agent-config.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/rate-limit-check.sh scripts/worker-deploy.sh scripts/dependabot-red-prs.sh scripts/agent-task-issue.sh scripts/work-graph.sh scripts/tests/test_dev_loop_gate.sh scripts/tests/test_agy_review_launch.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_pr_state.sh scripts/tests/test_docs_sweep.sh scripts/tests/test_deploy_hash.sh scripts/tests/test_rate_limit_check.sh scripts/tests/test_worker_deploy.sh scripts/tests/test_dependabot_red_prs.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/cursor-agent-footer.sh scripts/cursor-agent-footer-pr-check.sh scripts/tests/test_cursor_agent_footer.sh scripts/tests/test_cursor_agent_footer_pr_check.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh scripts/lib/exit-code-selfcmp.sh scripts/tests/test_exit_code_selfcmp.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh
 
       - name: Run gate tests
         run: |
@@ -83,12 +85,6 @@ jobs:
       - name: Check agent git docs
         run: scripts/dev-loop-gate.sh --strict --check agent-git
 
-      - name: Run child-env tests
-        run: bash scripts/tests/test_child_env.sh
-
-      - name: Check curl -q on credential requests
-        run: scripts/dev-loop-gate.sh --strict --check child-env
-
       - name: Run post-review-comment tests
         run: |
           bash scripts/tests/test_post_review_comment.sh
@@ -109,8 +105,34 @@ jobs:
       - name: Run event-emit tests
         run: bash scripts/tests/test_event_emit.sh
 
+      - name: Run cursor-agent-footer tests
+        run: bash scripts/tests/test_cursor_agent_footer.sh
+
+      - name: Run cursor-agent-footer pr-check tests
+        run: bash scripts/tests/test_cursor_agent_footer_pr_check.sh
+
+      - name: Check pull request body and commits for cloud-agent artifacts
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/cursor-agent-footer-pr-check.sh "$BASE_SHA" "$HEAD_SHA"
+
       - name: Run lane-tally tests
         run: bash scripts/tests/test_lane_tally.sh
+
+      - name: Run child-env tests
+        run: bash scripts/tests/test_child_env.sh
+
+      - name: Check curl -q on credential requests
+        run: scripts/dev-loop-gate.sh --strict --check child-env
+
+      - name: Run exit-code-selfcmp tests
+        run: bash scripts/tests/test_exit_code_selfcmp.sh
+
+      - name: Check exit-code self comparisons
+        run: scripts/dev-loop-gate.sh --strict --check exit-code-selfcmp
 
   macos:
     name: dev-loop-gate-macos
@@ -119,9 +141,11 @@ jobs:
       - name: Checkout
         # v5.1.0. The repository requires a full commit SHA.
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
 
       - name: Check shell syntax with bash 3.2
-        run: /bin/bash -n scripts/dev-loop-gate.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/agent-task-issue.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/lib/agent-config.sh scripts/lib/launch-run.sh scripts/lib/agy-launch-run.sh scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/agy-docs-launch.sh scripts/agy-review-launch.sh scripts/agy-docs-collect.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agy_review_launch.sh scripts/work-graph.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh
+        run: /bin/bash -n scripts/dev-loop-gate.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/agent-task-issue.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/lib/agent-config.sh scripts/lib/launch-run.sh scripts/lib/agy-launch-run.sh scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/agy-docs-launch.sh scripts/agy-review-launch.sh scripts/agy-docs-collect.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agy_review_launch.sh scripts/work-graph.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/cursor-agent-footer.sh scripts/cursor-agent-footer-pr-check.sh scripts/tests/test_cursor_agent_footer.sh scripts/tests/test_cursor_agent_footer_pr_check.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh scripts/lib/exit-code-selfcmp.sh scripts/tests/test_exit_code_selfcmp.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh
 
       - name: Install shellcheck
         run: |
@@ -130,7 +154,7 @@ jobs:
           fi
 
       - name: Run shellcheck
-        run: shellcheck -x scripts/dev-loop-gate.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/agent-task-issue.sh scripts/work-graph.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/lib/agent-config.sh scripts/lib/launch-run.sh scripts/lib/agy-launch-run.sh scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/agy-docs-launch.sh scripts/agy-review-launch.sh scripts/agy-docs-collect.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agy_review_launch.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh
+        run: shellcheck -x scripts/dev-loop-gate.sh scripts/lib/model-ids.sh scripts/lib/model-check-required.sh scripts/tests/test_model_check_required.sh scripts/lib/agent-git.sh scripts/tests/test_agent_git.sh scripts/tests/test_model_ids.sh scripts/tests/test_arg_boundaries.sh scripts/agent-task-issue.sh scripts/work-graph.sh scripts/agent-launch.sh scripts/lib/lane-probe.sh scripts/agents/goat/probe scripts/agents/opencode/probe scripts/lib/agent-config.sh scripts/lib/launch-run.sh scripts/lib/agy-launch-run.sh scripts/agents/agy/run scripts/agents/agy/collect scripts/agents/agy/quota scripts/agy-docs-launch.sh scripts/agy-review-launch.sh scripts/agy-docs-collect.sh scripts/tests/test_agent_task_issue.sh scripts/tests/test_agent_config.sh scripts/tests/test_agent_launch.sh scripts/tests/test_lane_probe.sh scripts/tests/test_agent_launch_equivalence.sh scripts/tests/test_agy_docs_launch.sh scripts/tests/test_agy_review_launch.sh scripts/tests/test_work_graph.sh scripts/lib/docs-usage-dup.sh scripts/tests/test_docs_usage_dup.sh scripts/lib/loop-intake.sh scripts/tests/test_loop_intake.sh scripts/post-review-comment.sh scripts/tests/test_post_review_comment.sh scripts/review-scope.sh scripts/lib/review-scope.sh scripts/tests/test_review_scope.sh scripts/lib/policy-eval.sh scripts/policy-eval.sh scripts/tests/test_policy_eval.sh scripts/tests/test_policy_cases.sh scripts/fireworks-flex.sh scripts/tests/test_fireworks_flex.sh scripts/worktree-cleanup-report.sh scripts/tests/test_worktree_cleanup_report.sh scripts/event-record.sh scripts/event-view.sh scripts/lib/event-emit.sh scripts/tests/test_event_record.sh scripts/tests/test_event_view.sh scripts/tests/test_event_emit.sh scripts/cursor-agent-footer.sh scripts/cursor-agent-footer-pr-check.sh scripts/tests/test_cursor_agent_footer.sh scripts/tests/test_cursor_agent_footer_pr_check.sh scripts/lane-tally.sh scripts/tests/test_lane_tally.sh scripts/lib/exit-code-selfcmp.sh scripts/tests/test_exit_code_selfcmp.sh scripts/lib/child-env.sh scripts/tests/test_child_env.sh
 
       - name: Run agent task issue tests
         run: |
@@ -141,8 +165,6 @@ jobs:
           /bin/bash scripts/dev-loop-gate.sh --strict --check model-ids
           /bin/bash scripts/tests/test_agent_git.sh
           /bin/bash scripts/dev-loop-gate.sh --strict --check agent-git
-          /bin/bash scripts/tests/test_child_env.sh
-          /bin/bash scripts/dev-loop-gate.sh --strict --check child-env
           /bin/bash scripts/tests/test_agent_config.sh
           /bin/bash scripts/tests/test_agent_launch.sh
           /bin/bash scripts/tests/test_lane_probe.sh
@@ -186,5 +208,29 @@ jobs:
       - name: Run event-emit tests
         run: /bin/bash scripts/tests/test_event_emit.sh
 
+      - name: Run cursor-agent-footer tests
+        run: /bin/bash scripts/tests/test_cursor_agent_footer.sh
+
+      - name: Run cursor-agent-footer pr-check tests
+        run: /bin/bash scripts/tests/test_cursor_agent_footer_pr_check.sh
+
+      - name: Check pull request body and commits for cloud-agent artifacts
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: /bin/bash scripts/cursor-agent-footer-pr-check.sh "$BASE_SHA" "$HEAD_SHA"
+
       - name: Run lane-tally tests
         run: /bin/bash scripts/tests/test_lane_tally.sh
+
+      - name: Run exit-code-selfcmp tests
+        run: |
+          /bin/bash scripts/tests/test_exit_code_selfcmp.sh
+          /bin/bash scripts/dev-loop-gate.sh --strict --check exit-code-selfcmp
+
+      - name: Run child-env tests
+        run: |
+          /bin/bash scripts/tests/test_child_env.sh
+          /bin/bash scripts/dev-loop-gate.sh --strict --check child-env
