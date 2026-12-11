@@ -102,7 +102,7 @@ scripts/dev-loop-gate.sh --check <id> [--strict] [--repo <root>] [--config <path
   implemented ids are `agent-git`, `line-cap`, `npm-ci`, `node-pin`,
   `docs-sweep`, `docs-usage-dup`, `prose-dashes`, `md-links`, `model-ids`,
   `model-check-required`, `model-check-fresh`, `pr-state`, `review-ready`,
-  `review-citations`, `deploy-hash`, `loop-intake`, and `checkable-pr`. Why the review gates
+  `review-citations`, `deploy-hash`, `loop-intake`, `checkable-pr`, and `instruction-hygiene`. Why the review gates
   exist is in [`REVIEW-GATES.md`](REVIEW-GATES.md); flags and exit codes are in
   `--help`. Other ids, including `all`, exit 2 as unimplemented.
 - `--strict` turns advisory FAIL rows into a non-zero exit. Without it the
