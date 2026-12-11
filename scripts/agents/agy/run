@@ -49,6 +49,7 @@ adapter_dir="$(cd "$(dirname "$0")" && pwd -P)"
 kit_dir="$(cd "$adapter_dir/../.." && pwd -P)"
 settings_lib="$kit_dir/lib/agy-settings-check.sh"
 launch_lib="$kit_dir/lib/launch-run.sh"
+guard_lib="$kit_dir/lib/agy-session-guard.sh"
 docs_template="$kit_dir/templates/agy-docs-settings.json"
 review_template="$kit_dir/templates/agy-review-settings.json"
 
@@ -96,6 +97,18 @@ check_settings=""
 check_run=""
 positionals=()
 after_separator=()
+
+# Every run is a fresh --new-project session. Resuming is refused wherever it
+# is asked for, before and after the separator. The same check runs again on
+# the final agy command line in scripts/lib/agy-session-guard.sh.
+for arg in "$@"; do
+  case "$arg" in
+    --continue | --continue=* | -c | --conversation | --conversation=*)
+      printf 'agy-run: %s is not allowed: --continue and resuming a conversation are refused; every run starts a fresh --new-project session\n' "$arg" >&2
+      exit 2
+      ;;
+  esac
+done
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
@@ -225,6 +238,13 @@ load_launch_lib() {
   fi
 }
 
+load_guard_lib() {
+  if [[ ! -r "$guard_lib" ]]; then
+    printf 'Error: missing library: %s\n' "$guard_lib" >&2
+    exit 1
+  fi
+}
+
 run_docs() {
   local repo brief_input stem_input
   local work_root inbox_root work_root_real inbox_root_real
@@ -252,6 +272,10 @@ run_docs() {
   # shellcheck source-path=SCRIPTDIR
   # shellcheck source=../../../scripts/lib/launch-run.sh
   . "$launch_lib"
+  load_guard_lib
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=../../../scripts/lib/agy-session-guard.sh
+  . "$guard_lib"
 
   if ! command -v jq >/dev/null 2>&1; then
     echo "Error: 'jq' is required to generate and check settings." >&2
@@ -361,6 +385,7 @@ run_docs() {
 
   launch_run_prepare_args() {
     launch_run_args=(
+      --new-project
       --project "$HOME/agy-work/$repo"
       --model "$model"
       --settings "$settings_file"
@@ -377,7 +402,8 @@ run_docs() {
     printf 'STDERR_LOG=%s\n' "$stderr_log"
   }
 
-  if ! launch_run_run; then
+  agy_session_lock_dir="$inbox_root/.session-locks"
+  if ! agy_session_run "$checkout_real"; then
     exit 1
   fi
 }
@@ -399,6 +425,10 @@ run_review() {
   # shellcheck source-path=SCRIPTDIR
   # shellcheck source=../../../scripts/lib/launch-run.sh
   . "$launch_lib"
+  load_guard_lib
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=../../../scripts/lib/agy-session-guard.sh
+  . "$guard_lib"
 
   if [ -z "${HOME:-}" ]; then
     printf 'agy-review-launch: HOME is not set\n' >&2
@@ -588,6 +618,7 @@ run_review() {
 
   launch_run_prepare_args() {
     launch_run_args=(
+      --new-project
       --project "$run_real"
       --model "$model"
       --settings "$settings_file"
@@ -637,7 +668,8 @@ run_review() {
     exit 1
   fi
 
-  if ! launch_run_run; then
+  agy_session_lock_dir="$HOME/agy-inbox/.session-locks"
+  if ! agy_session_run "$run_real"; then
     exit 1
   fi
 }

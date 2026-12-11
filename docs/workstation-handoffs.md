@@ -97,9 +97,11 @@ written by an allowed headless lane (see `scripts/agent-launch.sh --help`).
 
 For a seat configured `who_can_launch: bot`, bots may launch the official,
 unmodified `agy` CLI in headless print mode; the example seat is set that way.
-The limits that remain: a fresh `--new-project` session for every run, one session
-per working tree, no `--continue`, no overages, no use of the Antigravity login
-outside `agy`, no modified client, and no raw model proxy. Remaining quota is
+The session limits (a fresh --new-project session for every run, no --continue,
+one session per working tree) are enforced in code by
+[scripts/lib/agy-session-guard.sh](../scripts/lib/agy-session-guard.sh). The limits that
+remain: no overages, no use of the Antigravity login outside `agy`, no modified
+client, and no raw model proxy. Remaining quota is
 readable only from the owner's own `/usage` view. A consumer whose plan forbids automation sets the field back to
 `maintainer`.
 

@@ -59,6 +59,7 @@ set -euo pipefail
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 settings_lib="$script_dir/lib/agy-settings-check.sh"
 launch_lib="$script_dir/lib/launch-run.sh"
+guard_lib="$script_dir/lib/agy-session-guard.sh"
 
 usage() {
   cat >&2 <<'USAGE'
@@ -159,6 +160,10 @@ done
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=lib/launch-run.sh
 . "$launch_lib"
+[ -r "$guard_lib" ] || die_config "missing library: $guard_lib"
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=lib/agy-session-guard.sh
+. "$guard_lib"
 # Library messages name this launcher.
 # shellcheck disable=SC2034
 agy_settings_tag="agy-label-launch"
@@ -395,7 +400,8 @@ launch_issue() {
   }
 
   start="$(date +%s)"
-  if ! launch_run_run >>"$LOG" 2>&1; then
+  agy_session_lock_dir="$STATE_DIR/session-locks"
+  if ! agy_session_run "$wt_real" >>"$LOG" 2>&1; then
     log "#$n error: agy launch failed (see $run_dir)"
     record "$n" "$eid" error-agy-launch
     exit 1

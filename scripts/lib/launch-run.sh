@@ -298,6 +298,11 @@ launch_run_start_and_wait() {
     return 1
   fi
 
+  # Optional adapter hook: refuse the argument list before anything starts.
+  if declare -F launch_run_check_args >/dev/null 2>&1; then
+    launch_run_check_args ${launch_run_args[@]+"${launch_run_args[@]}"} || return 1
+  fi
+
   if [ -n "${launch_run_cwd:-}" ]; then
     cd -- "$launch_run_cwd" || return 1
   fi
