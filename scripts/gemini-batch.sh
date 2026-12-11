@@ -596,9 +596,9 @@ api() {
   [ -n "${GEMINI_API_KEY:-}" ] || die "GEMINI_API_KEY is not set" 3
   ( umask 077; printf 'header = "x-goog-api-key: %s"\n' "$GEMINI_API_KEY" > "$cfg" )
   if [ -n "${4:-}" ]; then
-    code="$(curl -sS -K "$cfg" --connect-timeout 10 --max-time 120 -X "$1" -H 'content-type: application/json' --data-binary @"$4" -o "$3" -w '%{http_code}' "$api_base/$2")" || code=000
+    code="$(curl -q -sS -K "$cfg" --connect-timeout 10 --max-time 120 -X "$1" -H 'content-type: application/json' --data-binary @"$4" -o "$3" -w '%{http_code}' "$api_base/$2")" || code=000
   else
-    code="$(curl -sS -K "$cfg" --connect-timeout 10 --max-time 120 -X "$1" -o "$3" -w '%{http_code}' "$api_base/$2")" || code=000
+    code="$(curl -q -sS -K "$cfg" --connect-timeout 10 --max-time 120 -X "$1" -o "$3" -w '%{http_code}' "$api_base/$2")" || code=000
   fi
   rm -f "$cfg"
   printf '%s' "$code"
