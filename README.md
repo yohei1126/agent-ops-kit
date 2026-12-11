@@ -3,8 +3,8 @@
 Practical ops hygiene for operators who run several specialized AI assistants
 (sidebar bots) and want lower token cost, clearer handoffs, and less chaos.
 
-This repository is documentation only. It is not an Agent Skills `SKILL.md`
-pack and does not ship runnable agents.
+This repository holds documentation plus the scripts, templates, and checks
+that enforce it. It is not an Agent Skills `SKILL.md` pack.
 
 ## Who this is for
 

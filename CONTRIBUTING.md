@@ -1,8 +1,8 @@
 # Contributing
 
 Thanks for helping improve these multi-agent and Grok Bot operations
-practices. This repo is documentation only, so every contribution is a change
-to English Markdown.
+practices. Most contributions change English Markdown; a change to a script,
+template, or check also updates its tests.
 
 ## How to suggest a change
 

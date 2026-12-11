@@ -25,7 +25,9 @@ Reserve Agent Skills for reusable procedures many bots share, for example:
 - writing style
 - platform posting workflows
 
-This repository is documentation. It is not an Agent Skills pack.
+Docs written for humans stay. A rule written for agents becomes deterministic
+code (a lint, test, script, or CI check), and its prose is then deleted. A
+monthly review lists the candidates; bots prepare draft pull requests only.
 
 ## 2. When to create a long-lived sidebar bot
 
@@ -43,10 +45,6 @@ more, such as a product area, a recurring ops lane, or a writing stream.
 Use a one-off chat or cloud agent when the work is a single PR, a one-time
 research question, or a short burst of tool calls. Do not promote every chat
 into a sidebar bot.
-
-The operator talks to the domain bot directly. Do not send every topic through
-a central bot or a permanent multi-bot room (see
-[Talk to the responsible bot](#3-talk-to-the-responsible-bot)).
 
 ## 3. Talk to the responsible bot
 
@@ -114,10 +112,6 @@ Do not ask a long-lived domain bot to own every commit for a PR. Do not ask a
 coding agent to write a full article in the repo without a draft approved
 elsewhere.
 
-Hands-on hardware or local work that must stay in one machine session may keep
-the same agent while that session continues (see
-[Fresh agents](#6-start-fresh-agents-to-control-token-cost)).
-
 Publishing rules for long-form articles are in
 [Publishing and long-form articles](#12-publishing-and-long-form-articles).
 Cast roles, assignment channels, and job routing are in
@@ -143,6 +137,15 @@ Exceptions:
 
 If a thread has already wandered across topics, start a new agent with a short
 handoff note.
+
+### Chat is for commanding
+
+Bots do not read code or long documents, implement, or research inside the
+operator chat. They write the Issue or brief, hand it to an outside lane, and
+read only the result summary. Brainstorming and research run in a separate
+research assistant whose conclusions land in a doc. Stop lines on a shared
+weekly chat budget are operator values kept in the private hub; at the cap,
+stop instead of buying top-up credit.
 
 ## 7. Bot-to-bot messages default to low priority
 
@@ -174,33 +177,25 @@ Routines must not read other bots' transcripts.
 
 ## 9. Weekly progress source of truth
 
-The Drive weekly Google Doc is the single source of truth for weekly progress
-digests (such as Monday rollups) and operator reviews.
+The weekly Doc in a dated Drive folder (`YYYY-MM-DD`) is the single source of
+truth for weekly digests and operator reviews. Do not record Drive folder IDs
+in work notes or in this repository.
 
-Each long-lived work bot writes its weekly progress note into the collaborative
-weekly document under a dated folder in Google Drive (for example,
-`YYYY-MM-DD`). Keep entries short: current focus, blockers, and next steps. Do
-not record Drive folder IDs in work notes or in this repository.
-
-Follow these rules for weekly progress tracking:
-
-- **Drive weekly Google Doc is the source of truth**: the progress bot uses the
-  Drive weekly Doc as the authoritative record when preparing weekly digests.
-- **Status files are optional auxiliary notes**: files under
-  `/home/box/status/<slug>.md` are optional supplementary notes. Missing or
-  stale status files are not gaps or defects.
-- **Progress bot prefers the Drive Doc**: the progress bot prioritizes the
-  collaborative document and does not chase stale status files. It may use
-  status files as a secondary supplement when available.
-- **Keep family information out of work-bot digests**: personal and family
-  updates stay out of work progress documents, digests, and status files.
-- **Hygiene over task tracking**: progress documents and status files provide
-  operator visibility. They do not replace repository issues or pull requests,
-  and they never serve as an execution queue (see
+- **The weekly Doc holds what finished**: results with numbers, and what needs
+  an operator decision next week. Decision material goes in a separate Doc in
+  the same dated folder.
+- **Open items live in one private list per bot**: the owning bot overwrites
+  it twice a day at operator-set times. The weekly Doc points to it in one
+  line and does not copy it.
+- **Status files are optional**: missing or stale status files are not gaps;
+  the progress bot reads the Doc first.
+- **Keep family information out** of work progress documents, digests, and
+  status files.
+- **Not a task queue**: progress documents never replace repository Issues or
+  pull requests (see
   [`cast-and-routing.md`](cast-and-routing.md#daily-commander-versus-progress-bot)).
-- **Retirement cleanup**: when a bot is retired, remove or archive its section
-  in the weekly progress doc and remove its status file so the progress bot stops
-  aggregating it (see
+- **Retirement cleanup**: when a bot is retired, archive its section and its
+  status file (see
   [Retire finished rooms and bots](#15-retire-finished-single-purpose-rooms-and-bots)).
 
 ## 10. Human tasks in the task app, agent jobs in the private job hub, schedules in the calendar
@@ -234,13 +229,8 @@ dates in the calendar:
   [`cast-and-routing.md`](cast-and-routing.md#3-track-human-tasks-in-the-task-app-and-agent-jobs-in-a-private-job-hub)
   and
   [Prefer card-style launch confirmation](launch-approvals-and-collection.md#prefer-card-style-launch-confirmation-over-growing-allow-lists)).
-  For local approval prompt reduction and headless `agy -p` soft-deny handling,
-  see [Reduce local approval prompts](launch-approvals-and-collection.md#reduce-local-approval-prompts)
-  and [Headless agy soft-deny handling](launch-approvals-and-collection.md#headless-agy-soft-deny-handling).
-  For fast brief prep (box → CopyFromBox; reuse inventory; split「brief 準備中」vs「agy 起動済み」),
-  see [Prepare agy docs briefs without long Mac heredocs](launch-approvals-and-collection.md#prepare-agy-docs-briefs-without-long-mac-heredocs).
-  For images, short video, PDF, and messy-log understanding on `agy`, see
-  [Unstructured and multimodal offload](launch-approvals-and-collection.md#unstructured-and-multimodal-offload).
+  Approval prompts, soft-deny handling, brief prep, and multimodal offload are
+  in [`launch-approvals-and-collection.md`](launch-approvals-and-collection.md).
 - **Grok Bot dispatches from the private job hub**: Grok Bot reads and updates
   that queue, serializes jobs that share a local checkout, and launches
   execution handoffs (`agy -p`, `agent -p`, fresh cloud coding agents, and
@@ -270,6 +260,8 @@ Bots queue approval requests as a four-line card: question, recommendation,
 deadline, and default if nothing is done, plus a link. The operator answers a
 batch at fixed times instead of one by one; urgent same-day items are the only
 exception. The queue location is an operator value kept in the private hub.
+A question that needs a policy decision offers four options, three proposals
+and a free-text fourth, and the operator picks one.
 
 ## 11. Deliverable formats (examples)
 
@@ -372,17 +364,6 @@ inventory and cleanup. It does not apply the cleanup itself.
 4. The operator tags one `YYMMDD` GitHub Release for that cycle (see the
    monthly audit checklist). Mid-cycle docs or rules PRs do not get a release
    tag.
-5. Bots cannot delete sidebar bots or rooms. The operator does that in the UI
-   (see
-   [Retire finished rooms and bots](#15-retire-finished-single-purpose-rooms-and-bots)).
-
-See [`tooling-and-cost.md`](tooling-and-cost.md),
-[`cast-and-routing.md`](cast-and-routing.md), and
-[`workstation-handoffs.md`](workstation-handoffs.md) for concrete cost,
-routing, and handoff rules, including plan pool separation, on-demand spend
-caps, routine timing, card-style launch confirmation, and Grok handoffs to
-Antigravity CLI (`agy`) and the local Cursor Agent CLI (`agent` or
-`cursor-agent`).
 
 ## 15. Retire finished single-purpose rooms and bots
 
@@ -444,6 +425,10 @@ runtime reads come from that vault.
 - **Committed `.env` files hold non-secret config only**: a `.env` file that is
   committed may contain only values that are safe in git, such as public URLs
   and feature flags.
+- **Shared hosted VMs take public data only**: a hosted agent VM with network
+  access that every task on an account shares keeps login tokens, files, and
+  command history between tasks. Send it public information only: no secrets,
+  private repositories, employer data, or personal data.
 - **`.env.example` is placeholders only**: list variable names and placeholder
   values in `.env.example` so operators know what to set locally.
 - **Local workstation inject uses `op run`**: inject LLM API keys on a Mac
