@@ -201,7 +201,12 @@ child_env_run() {
   ) >"$work_tmp/run.out" 2>"$work_tmp/run.err"
   status=$?
   out="$(cat "$dump")"
-  err="$(cat "$work_tmp/run.err")"
+  err="$(cat "$work_tmp/run.err" "$work_tmp/child.err" 2>/dev/null)"
+  # An empty dump means the child never ran, which would make every
+  # "absent" assertion pass for the wrong reason.
+  if [ ! -s "$dump" ]; then
+    bad "child environment dump is empty" "child stderr: $err"
+  fi
 }
 
 child_env_run ':'

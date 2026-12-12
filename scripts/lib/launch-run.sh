@@ -351,7 +351,7 @@ launch_run_start_and_wait() {
     "${launch_run_env_prefix}_USE_CAFFEINE=$use_cafe" \
     bash "$launch_run_self" __launch_run_child \
     "$launch_run_env_prefix" "$launch_run_child_tag" "$launch_run_binary" \
-    "${launch_run_args[@]}" \
+    ${launch_run_args[@]+"${launch_run_args[@]}"} \
     >"$launch_run_stdout_log" 2>"$launch_run_stderr_log" </dev/null &
   child_pid=$!
   printf '%s\n' "$child_pid" >"$launch_run_pid_file"
