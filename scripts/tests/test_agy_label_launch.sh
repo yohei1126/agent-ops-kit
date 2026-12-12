@@ -88,7 +88,7 @@ mode="$(cat "$HOME/agy.mode" 2>/dev/null || printf 'change')"
 case "$mode" in
   change)
     printf 'new file\n' >"$PWD/CHANGE.md"
-    printf -- '- Opened AGENTS.md\n- Nothing in the way, ping @someone\n- Closes #77 could be a lint ```\n' \
+    printf -- '- Instruction files and skills opened: Opened AGENTS.md\n- Text ignored or in the way: Nothing in the way, ping @someone\n- Rules that could become a lint or a test: Closes #77 could be a lint ```\n' \
       >"$PWD/.agy-issue/notes.md"
     printf '{"status":"SUCCESS","usage":{"total_tokens":10}}\n'
     ;;
@@ -302,6 +302,8 @@ check "write token used only for pr create" [ "$(grep -c 'TOKEN=writeTOKEN222' "
 check "PR body closes the Issue" grep -qx "Closes #5" "$GH_FIXTURES/pr-body.md"
 check "PR body has Agent notes" grep -qx "## Agent notes" "$GH_FIXTURES/pr-body.md"
 check "PR body has no @" lacks "$GH_FIXTURES/pr-body.md" "@"
+check "PR body passes the instruction-hygiene gate" \
+  "$repo_root/scripts/dev-loop-gate.sh" --check instruction-hygiene --body-file "$GH_FIXTURES/pr-body.md"
 check "agent notes stay inside one code block" [ "$(grep -c '^```' "$GH_FIXTURES/pr-body.md")" = 2 ]
 check "agent notes carry no backticks of their own" [ "$(tr -cd '`' <"$GH_FIXTURES/pr-body.md" | wc -c | tr -d ' ')" = 6 ]
 check "commit message drops # and at sign from the title" \
