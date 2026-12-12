@@ -169,6 +169,39 @@ launch_run_rotate_attempt1() {
   return 0
 }
 
+# launch_run_secret_names
+# Prints, one per line, the exported variable names a child agent must not
+# inherit: token, API key, secret, password, and access-key names, plus every
+# name listed in AGENT_CHILD_ENV_STRIP (space separated). A name listed in
+# AGENT_CHILD_ENV_KEEP (space separated) is never printed. Only names are
+# read here, never values. compgen -e works on macOS bash 3.2.
+launch_run_secret_names() {
+  local name keep strip skip
+  strip=" ${AGENT_CHILD_ENV_STRIP:-} "
+  keep=" ${AGENT_CHILD_ENV_KEEP:-} "
+  while IFS= read -r name; do
+    case "$name" in
+      '' | *[!A-Za-z0-9_]* | [0-9]*) continue ;;
+    esac
+    skip=1
+    case "$name" in
+      *_TOKEN | *_TOKEN_* | TOKEN | GH_TOKEN* | GITHUB_TOKEN* | *_API_KEY | API_KEY | \
+        *_SECRET | *_SECRET_* | SECRET | *_PASSWORD | PASSWORD | *_ACCESS_KEY | *_PRIVATE_KEY)
+        skip=0
+        ;;
+    esac
+    case "$strip" in
+      *" $name "*) skip=0 ;;
+    esac
+    case "$keep" in
+      *" $name "*) skip=1 ;;
+    esac
+    if [ "$skip" = 0 ]; then
+      printf '%s\n' "$name"
+    fi
+  done < <(compgen -e)
+}
+
 # Child wrapper. Holds an optional `caffeinate -i` idle-sleep assertion
 # (no utility operand) for the lifetime of the adapter's binary, and waits on
 # it so a stall SIGTERM can reach the CLI without reading process arguments.
@@ -278,7 +311,7 @@ launch_run_wait_pid() {
 # Sets launch_run_wait_status to 0 (exited) or 2 (stall).
 launch_run_start_and_wait() {
   local saved="$PWD"
-  local child_pid
+  local child_pid secret_name
   local use_cafe="${launch_run_caffeinate:-0}"
 
   if [ -L "$launch_run_stdout_log" ]; then
@@ -307,11 +340,18 @@ launch_run_start_and_wait() {
     cd -- "$launch_run_cwd" || return 1
   fi
 
-  env "${launch_run_env_prefix}_CHILD_MODE=1" \
+  launch_run_unset_args=()
+  while IFS= read -r secret_name; do
+    launch_run_unset_args[${#launch_run_unset_args[@]}]="-u"
+    launch_run_unset_args[${#launch_run_unset_args[@]}]="$secret_name"
+  done < <(launch_run_secret_names)
+
+  env ${launch_run_unset_args[@]+"${launch_run_unset_args[@]}"} \
+    "${launch_run_env_prefix}_CHILD_MODE=1" \
     "${launch_run_env_prefix}_USE_CAFFEINE=$use_cafe" \
     bash "$launch_run_self" __launch_run_child \
     "$launch_run_env_prefix" "$launch_run_child_tag" "$launch_run_binary" \
-    "${launch_run_args[@]}" \
+    ${launch_run_args[@]+"${launch_run_args[@]}"} \
     >"$launch_run_stdout_log" 2>"$launch_run_stderr_log" </dev/null &
   child_pid=$!
   printf '%s\n' "$child_pid" >"$launch_run_pid_file"

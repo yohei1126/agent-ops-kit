@@ -438,7 +438,7 @@ while IFS= read -r line || [ -n "$line" ]; do
       }
     }' > "$req_file"
 
-    http_code="$(curl -sS -o "$resp_file" -w '%{http_code}' -X POST "$endpoint" \
+    http_code="$(curl -q -sS -o "$resp_file" -w '%{http_code}' -X POST "$endpoint" \
       -H "x-goog-api-key: $GEMINI_API_KEY" \
       -H "Content-Type: application/json" \
       --data-binary "@$req_file")"

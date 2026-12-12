@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git exit-code-selfcmp line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr instruction-hygiene"
+implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -770,6 +770,8 @@ row() { printf '%-4s %-30s %-6s %s\n' "$1" "$2" "$3" "$4"; }
 . "$script_dir/lib/checkable-pr.sh"
 # shellcheck source=scripts/lib/instruction-hygiene.sh
 . "$script_dir/lib/instruction-hygiene.sh"
+# shellcheck source=scripts/lib/child-env.sh
+. "$script_dir/lib/child-env.sh"
 
 run_table() {
   local status=0 any_fail=0
@@ -1341,6 +1343,10 @@ case "$check_id" in
     run_instruction_hygiene
     exit $?
     ;;
+  child-env)
+    run_child_env
+    exit $?
+    ;;
   pr-state)
     if [ ! -f "$script_dir/lib/pr-state.sh" ]; then
       printf 'dev-loop-gate: missing library: %s\n' "$script_dir/lib/pr-state.sh" >&2
@@ -1352,7 +1358,7 @@ case "$check_id" in
     run_pr_state
     exit $?
     ;;
-  child-env|all-offline|all)
+  all-offline|all)
     printf 'check %s is not implemented yet\n' "$check_id" >&2
     exit 2
     ;;

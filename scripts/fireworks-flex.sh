@@ -236,7 +236,7 @@ emit_finish_or_stop() {
 # The key goes through a curl config on stdin, never through argv.
 curl_rc=0
 code="$(printf 'header = "Authorization: Bearer %s"\n' "$FIREWORKS_API_KEY" |
-  curl -sS -o "$tmpd/response.json" -w '%{http_code}' --config - \
+  curl -q -sS -o "$tmpd/response.json" -w '%{http_code}' --config - \
     -H 'Content-Type: application/json' --data-binary "@$tmpd/request.json" \
     "$base/chat/completions" 2>"$tmpd/curl.err")" || curl_rc=$?
 if [ "$curl_rc" -ne 0 ]; then
