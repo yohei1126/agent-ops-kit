@@ -95,7 +95,23 @@ config, not kit policy.
 `scripts/fireworks-flex.sh` is a mechanism, not a policy:
 
 - It prefers a Flex router when the model has one (the default model id is a
-  Flex router; `--model` or `FIREWORKS_MODEL` overrides it).
+  Flex router; `--model` or `FIREWORKS_MODEL` overrides it). The documented
+  Flex routers are `accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex`,
+  `accounts/fireworks/routers/glm-5p3-flex`, and
+  `accounts/fireworks/routers/glm-5p3-flash-flex`. The GLM 5.3 routers are
+  thinking-only and reject `reasoning_effort` `none`. The launcher keeps a
+  short list of such models: for a listed model it sends `low` when the
+  effort is left at the default, an explicit `--reasoning-effort` still wins,
+  and an explicit `none` is refused as a usage error before any call.
+- `--service-tier spot` or `FIREWORKS_SERVICE_TIER=spot` requests the Spot
+  tier by adding `service_tier: "spot"` to the chat request while keeping the
+  selected model id. The default tier is `default`, which sends no
+  `service_tier` key, so existing callers keep the same request shape.
+- Spot capacity responses are bounded and fail closed: HTTP 429 or 503 is
+  retried at most twice with the identical model and `service_tier`, honoring
+  a numeric `Retry-After` header capped at five seconds. If capacity remains
+  unavailable, the launcher exits 3 and writes no answer. HTTP 403 is not
+  retried, and the launcher never falls back to the Standard tier.
 - It sends `reasoning_effort` as `none`, because a thinking model otherwise
   spends the whole output cap on reasoning and returns empty content. An empty
   answer or `finish_reason=length` exits non-zero and writes nothing. For the

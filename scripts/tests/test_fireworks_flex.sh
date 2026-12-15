@@ -28,29 +28,58 @@ cat > "$fake_bin/curl" <<'FAKE'
 #!/usr/bin/env bash
 set -u
 printf '%s\n' "$*" >> "$MOCK_DIR/argv.log"
-out="" data="" cfg=0
+out="" data="" cfg=0 headers_out=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     -o) out="$2"; shift 2 ;;
+    -D) headers_out="$2"; shift 2 ;;
     --data-binary) data="${2#@}"; shift 2 ;;
     --config) cfg=1; shift 2 ;;
     *) shift ;;
   esac
 done
 [ "$cfg" = 1 ] && cat > "$MOCK_DIR/config.stdin"
-[ -n "$data" ] && cp "$data" "$MOCK_DIR/request.json"
 echo x >> "$MOCK_DIR/calls"
+n=$(wc -l < "$MOCK_DIR/calls" | tr -d ' ')
+[ -n "$data" ] && cp "$data" "$MOCK_DIR/request.json" && cp "$data" "$MOCK_DIR/request.$n.json"
 if [ "${MOCK_CURL_FAIL:-0}" = 1 ]; then echo "curl: (6) could not resolve ${MOCK_CURL_ECHO:-}" >&2; exit 6; fi
-cp "$MOCK_BODY" "$out"
-printf '%s' "${MOCK_CODE:-200}"
+body_file="${MOCK_BODY:-}"
+if [ -n "${MOCK_BODY_SEQUENCE_PREFIX:-}" ] && [ -f "$MOCK_BODY_SEQUENCE_PREFIX.$n" ]; then
+  body_file="$MOCK_BODY_SEQUENCE_PREFIX.$n"
+fi
+code="${MOCK_CODE:-200}"
+if [ -n "${MOCK_CODES:-}" ]; then
+  i=0
+  last=""
+  for c in $MOCK_CODES; do
+    i=$((i + 1))
+    last="$c"
+    [ "$i" = "$n" ] && code="$c"
+  done
+  [ "$n" -gt "$i" ] && code="$last"
+fi
+cp "$body_file" "$out"
+if [ -n "$headers_out" ]; then
+  if [ -n "${MOCK_HEADERS_FILE:-}" ] && [ -f "$MOCK_HEADERS_FILE" ]; then
+    cp "$MOCK_HEADERS_FILE" "$headers_out"
+  else
+    : > "$headers_out"
+  fi
+fi
+printf '%s' "$code"
 FAKE
 chmod +x "$fake_bin/curl"
+cat > "$fake_bin/sleep" <<'FAKE_SLEEP'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$MOCK_DIR/sleeps"
+FAKE_SLEEP
+chmod +x "$fake_bin/sleep"
 
 export PATH="$fake_bin:$PATH"
 export MOCK_DIR="$work/mock"
 mkdir -p "$MOCK_DIR"
 export FIREWORKS_API_KEY="$KEY"
-unset FIREWORKS_MODEL FIREWORKS_BASE_URL
+unset FIREWORKS_MODEL FIREWORKS_BASE_URL FIREWORKS_SERVICE_TIER FIREWORKS_SPOT_RETRY_DELAY_S
 
 printf 'Review this change.\n' > "$work/prompt.txt"
 printf 'diff --git a/x b/x\n+hello\n' > "$work/pr.diff"
@@ -60,10 +89,19 @@ body() { printf '%s' "$1" > "$work/body.json"; export MOCK_BODY="$work/body.json
 ok_body='{"choices":[{"message":{"content":"Findings: 0 blocker.\nVerdict: PASS"},"finish_reason":"stop"}],"usage":{"completion_tokens":20,"completion_tokens_details":{"reasoning_tokens":0}}}'
 run() { # runs the launcher; sets rc, so, se
   [ ! -f "$MOCK_DIR/calls" ] || cat "$MOCK_DIR/calls" >> "$MOCK_DIR/calls.all"
-  rm -f "$MOCK_DIR/calls" "$MOCK_DIR/request.json" "$MOCK_DIR/argv.log" "$MOCK_DIR/config.stdin"
+  rm -f "$MOCK_DIR/calls" "$MOCK_DIR/request.json" "$MOCK_DIR/argv.log" "$MOCK_DIR/config.stdin" "$MOCK_DIR/sleeps" "$MOCK_DIR"/request.[0-9]*.json
   so="$("$ff" "$@" 2>"$work/se")"; rc=$?; se="$(cat "$work/se")"
 }
 calls() { [ -f "$MOCK_DIR/calls" ] && wc -l < "$MOCK_DIR/calls" | tr -d ' ' || echo 0; }
+all_requests_spot() {
+  n=1
+  total="$(calls)"
+  [ "$total" -gt 0 ] || return 1
+  while [ "$n" -le "$total" ]; do
+    jq -e '.service_tier=="spot"' "$MOCK_DIR/request.$n.json" >/dev/null || return 1
+    n=$((n + 1))
+  done
+}
 
 printf '== usage ==\n'
 run --help
@@ -112,6 +150,10 @@ run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort extreme
 [ "$rc" = 2 ]; check "unknown reasoning effort is a usage error" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --model gpt-x
 [ "$rc" = 2 ]; check "non-Fireworks model id is a usage error" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --service-tier turbo
+[ "$rc" = 2 ]; check "unknown service tier is a usage error" "$?"
+FIREWORKS_SERVICE_TIER=turbo run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 2 ]; check "unknown FIREWORKS_SERVICE_TIER is a usage error" "$?"
 [ "$(calls)" = 0 ] && [ ! -s "$MOCK_DIR/calls.all" ]; check "usage errors send nothing, in every case of this section" "$?"
 
 printf '== request ==\n'
@@ -121,6 +163,9 @@ run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$out" -
 jq -e '.reasoning_effort=="none" and .max_tokens==4096 and .temperature==0 and (.model|endswith("-flex"))' "$MOCK_DIR/request.json" >/dev/null; check "request turns thinking off and defaults to a Flex router" "$?"
 jq -e '.messages[0].content|contains("Review this change.") and contains("+hello")' "$MOCK_DIR/request.json" >/dev/null; check "request carries the prompt and the input file" "$?"
 jq -e 'has("thinking")|not' "$MOCK_DIR/request.json" >/dev/null; check "request never sends both thinking and reasoning_effort" "$?"
+jq -e 'has("service_tier")|not' "$MOCK_DIR/request.json" >/dev/null; check "default requests omit service_tier" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --service-tier default
+[ "$rc" = 0 ] && jq -e 'has("service_tier")|not' "$MOCK_DIR/request.json" >/dev/null; check "explicit default tier is a no-op" "$?"
 run --prompt-file "$work/prompt.txt" --out "$out" --reasoning-effort 2048 --model accounts/fireworks/models/x
 jq -e '.reasoning_effort==2048 and .model=="accounts/fireworks/models/x"' "$MOCK_DIR/request.json" >/dev/null; check "integer effort and --model are passed through" "$?"
 FIREWORKS_MODEL=accounts/fireworks/routers/y-flex run --prompt-file "$work/prompt.txt" --out "$out"
@@ -129,6 +174,85 @@ jq -e '.model=="accounts/fireworks/routers/y-flex"' "$MOCK_DIR/request.json" >/d
 grep -q "$KEY" "$MOCK_DIR/argv.log"; [ "$?" != 0 ]; check "the key is not in curl argv" "$?"
 grep -q "$KEY" "$MOCK_DIR/config.stdin"; check "the key reaches curl through the stdin config" "$?"
 case "$so$se" in *"$KEY"*) bad "output never prints the key" "key leaked" ;; *) ok "output never prints the key" ;; esac
+
+printf '== spot tier ==\n'
+body "$ok_body"
+run --prompt-file "$work/prompt.txt" --out "$out" --service-tier spot
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ] && all_requests_spot; check "spot adds service_tier to the request" "$?"
+jq -e '.service_tier=="spot" and .model=="accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex"' "$MOCK_DIR/request.json" >/dev/null; check "spot keeps the selected model id" "$?"
+FIREWORKS_SERVICE_TIER=spot run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && jq -e '.service_tier=="spot"' "$MOCK_DIR/request.json" >/dev/null; check "FIREWORKS_SERVICE_TIER selects spot" "$?"
+
+printf '{"error":{"message":"spot unavailable"}}\n' > "$work/spot-seq.1"
+printf '%s\n' "$ok_body" > "$work/spot-seq.2"
+for first_code in 429 503; do
+  MOCK_CODES="$first_code 200" MOCK_BODY_SEQUENCE_PREFIX="$work/spot-seq" FIREWORKS_SPOT_RETRY_DELAY_S=0 run --prompt-file "$work/prompt.txt" --out "$out" --service-tier spot
+  [ "$rc" = 0 ] && [ "$(calls)" = 2 ] && all_requests_spot && grep -q 'Verdict: PASS' "$out"; check "spot HTTP $first_code retries once and succeeds without dropping the tier" "$?"
+  [ "$(cat "$MOCK_DIR/sleeps")" = 0 ]; check "spot HTTP $first_code retry uses the zero test delay" "$?"
+done
+
+printf 'Retry-After: 1\r\n\r\n' > "$work/retry-after-1.headers"
+MOCK_CODES="503 200" MOCK_BODY_SEQUENCE_PREFIX="$work/spot-seq" MOCK_HEADERS_FILE="$work/retry-after-1.headers" FIREWORKS_SPOT_RETRY_DELAY_S=0 run --prompt-file "$work/prompt.txt" --out "$out" --service-tier spot
+[ "$rc" = 0 ] && [ "$(cat "$MOCK_DIR/sleeps")" = 1 ]; check "spot retry honors a numeric Retry-After header" "$?"
+
+printf 'Retry-After: 60\r\n\r\n' > "$work/retry-after-60.headers"
+body '{"error":{"message":"spot limited"}}'
+MOCK_CODE=429 MOCK_HEADERS_FILE="$work/retry-after-60.headers" FIREWORKS_SPOT_RETRY_DELAY_S=0 run --prompt-file "$work/prompt.txt" --out "$out" --service-tier spot
+[ "$rc" = 3 ] && [ "$(calls)" = 3 ] && [ ! -e "$out" ] && all_requests_spot; check "persistent spot 429 exhausts three bounded requests without dropping the tier" "$?"
+case "$se" in *"Spot capacity unavailable"*) ok "persistent spot 429 says capacity was unavailable" ;; *) bad "persistent spot 429 says capacity was unavailable" "$se" ;; esac
+[ "$(tr '\n' ' ' < "$MOCK_DIR/sleeps" | sed 's/ $//')" = "5 5" ]; check "spot Retry-After waits are capped at five seconds" "$?"
+
+MOCK_CODE=503 FIREWORKS_SPOT_RETRY_DELAY_S=0 run --prompt-file "$work/prompt.txt" --out "$out" --service-tier spot
+[ "$rc" = 3 ] && [ "$(calls)" = 3 ] && [ ! -e "$out" ] && all_requests_spot; check "persistent spot 503 exhausts three bounded requests without dropping the tier" "$?"
+case "$se" in *"Spot capacity unavailable"*) ok "persistent spot 503 says capacity was unavailable" ;; *) bad "persistent spot 503 says capacity was unavailable" "$se" ;; esac
+
+MOCK_CODE=403 FIREWORKS_SPOT_RETRY_DELAY_S=0 run --prompt-file "$work/prompt.txt" --out "$out" --service-tier spot
+[ "$rc" = 3 ] && [ "$(calls)" = 1 ]; check "spot 403 is not retried" "$?"
+MOCK_CODE=429 FIREWORKS_SPOT_RETRY_DELAY_S=0 run --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 3 ] && [ "$(calls)" = 1 ] && [ ! -e "$MOCK_DIR/sleeps" ]; check "non-spot 429 is not retried" "$?"
+
+printf '== glm 5.3 flex routers ==\n'
+for glm_model in accounts/fireworks/routers/glm-5p3-flex accounts/fireworks/routers/glm-5p3-flash-flex; do
+  body "$ok_body"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 0 ] && jq -e --arg model "$glm_model" '.model==$model' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model is sent as-is" "$?"
+
+  body '{"choices":[{"message":{"content":""},"finish_reason":"stop"}],"usage":{"completion_tokens":0}}'
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 1 ] && [ ! -e "$out" ]; check "$glm_model still fails closed on an empty answer" "$?"
+
+  body '{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}],"usage":{"completion_tokens":8192}}'
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 1 ] && [ ! -e "$out" ]; check "$glm_model still fails closed on a length-truncated answer" "$?"
+done
+
+printf '== thinking-only glm 5.3 flex effort ==\n'
+for glm_model in accounts/fireworks/routers/glm-5p3-flex accounts/fireworks/routers/glm-5p3-flash-flex; do
+  body "$ok_body"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low"' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model with the default effort sends low" "$?"
+  FIREWORKS_MODEL="$glm_model" run --prompt-file "$work/prompt.txt" --out "$out"
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low"' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model from FIREWORKS_MODEL with the default effort sends low" "$?"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --dry-run
+  case "$so" in *"reasoning_effort=low"*) ok "$glm_model dry run reports low" ;; *) bad "$glm_model dry run reports low" "$so" ;; esac
+
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --reasoning-effort medium
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="medium"' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model keeps an explicit medium" "$?"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --reasoning-effort 512
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort==512' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model keeps an explicit integer effort" "$?"
+
+  printf 'stale\n' > "$work/stale-none.md"
+  run --prompt-file "$work/prompt.txt" --out "$work/stale-none.md" --model "$glm_model" --reasoning-effort none
+  [ "$rc" = 2 ] && [ "$(calls)" = 0 ] && [ ! -e "$work/stale-none.md" ]; check "$glm_model with an explicit none is a usage error, sends nothing and removes stale output" "$?"
+  case "$se" in *"thinking-only"*"none"*) ok "$glm_model explicit none names the cause" ;; *) bad "$glm_model explicit none names the cause" "$se" ;; esac
+done
+body "$ok_body"
+run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex
+jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "a model not on the thinking-only list keeps the default none" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex --reasoning-effort none
+[ "$rc" = 0 ] && jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "an explicit none is accepted for a model not on the thinking-only list" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/glm-5p3-flex-spot
+jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "matching is exact: a similar unlisted id keeps the default none" "$?"
 
 printf '== success output ==\n'
 body "$ok_body"
