@@ -33,6 +33,16 @@ Options (env in brackets):
   --out FILE             Answer file (required); removed first thing and written only on success
   --model ID             Model id [FIREWORKS_MODEL, default
                          accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex]
+                         Also supports the Flex routers
+                         accounts/fireworks/routers/glm-5p3-flex and
+                         accounts/fireworks/routers/glm-5p3-flash-flex
+  --service-tier V       default (no service_tier key) or spot
+                         [FIREWORKS_SERVICE_TIER, default default]. Spot sends
+                         service_tier:"spot" and retries HTTP 429 or 503 at
+                         most twice, always with the same tier; it never falls
+                         back to the Standard tier. A numeric Retry-After is
+                         honored, capped at five seconds. The fallback delay is
+                         FIREWORKS_SPOT_RETRY_DELAY_S seconds [default 2].
   --max-tokens N         Output cap, counts reasoning too [default 8192]
   --reasoning-effort V   none (default), low, medium, high, or a positive
                          integer. Anything but none can spend the cap on
@@ -65,6 +75,7 @@ die() { printf '%s: %s\n' "$script" "$1" >&2; exit "${2:-1}"; }
 prompt_file=""
 out_file=""
 model="${FIREWORKS_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex}"
+service_tier="${FIREWORKS_SERVICE_TIER:-default}"
 max_tokens=8192
 effort="none"
 allow_length_with_content=0
@@ -77,13 +88,14 @@ while [ "$#" -gt 0 ]; do
     -h | --help) usage; exit 0 ;;
     --dry-run) dry=1; shift ;;
     --allow-length-with-content) allow_length_with_content=1; shift ;;
-    --prompt-file | --input-file | --out | --model | --max-tokens | --reasoning-effort)
+    --prompt-file | --input-file | --out | --model | --service-tier | --max-tokens | --reasoning-effort)
       if [ "$#" -lt 2 ]; then parse_err="$1 needs a value"; break; fi
       case "$1" in
         --prompt-file) prompt_file="$2" ;;
         --input-file) inputs+=("$2") ;;
         --out) out_file="$2" ;;
         --model) model="$2" ;;
+        --service-tier) service_tier="$2" ;;
         --max-tokens) max_tokens="$2" ;;
         --reasoning-effort) effort="$2" ;;
       esac
@@ -125,6 +137,17 @@ case "$effort" in
     effort_json="$effort"
     ;;
 esac
+case "$service_tier" in
+  default | spot) ;;
+  *) die "--service-tier must be default or spot" 2 ;;
+esac
+spot_retry_delay="${FIREWORKS_SPOT_RETRY_DELAY_S:-2}"
+case "$spot_retry_delay" in '' | *[!0-9]*) die "FIREWORKS_SPOT_RETRY_DELAY_S must be an integer from 0 through 5" 2 ;; esac
+[ "${#spot_retry_delay}" -le 2 ] || die "FIREWORKS_SPOT_RETRY_DELAY_S must be an integer from 0 through 5" 2
+spot_retry_delay=$((10#$spot_retry_delay))
+[ "$spot_retry_delay" -le 5 ] || die "FIREWORKS_SPOT_RETRY_DELAY_S must be an integer from 0 through 5" 2
+spot_max_attempts=3
+spot_retry_cap_s=5
 case "$model" in
   accounts/*) ;;
   *) die "--model must be a Fireworks id starting with accounts/" 2 ;;
@@ -170,14 +193,21 @@ EOF_PATTERNS
 
 scan_file "$tmpd/user.txt" input || exit 1
 
-jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$max_tokens" \
-  --argjson effort "$effort_json" \
-  '{model:$model,messages:[{role:"user",content:$user}],max_tokens:$max,temperature:0,reasoning_effort:$effort}' \
-  > "$tmpd/request.json"
+if [ "$service_tier" = spot ]; then
+  jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$max_tokens" \
+    --argjson effort "$effort_json" \
+    '{model:$model,messages:[{role:"user",content:$user}],max_tokens:$max,temperature:0,reasoning_effort:$effort,service_tier:"spot"}' \
+    > "$tmpd/request.json"
+else
+  jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$max_tokens" \
+    --argjson effort "$effort_json" \
+    '{model:$model,messages:[{role:"user",content:$user}],max_tokens:$max,temperature:0,reasoning_effort:$effort}' \
+    > "$tmpd/request.json"
+fi
 
 if [ "$dry" = 1 ]; then
-  printf '%s: dry run: model=%s max_tokens=%s reasoning_effort=%s input_chars=%s; nothing sent\n' \
-    "$script" "$model" "$max_tokens" "$effort" "$(wc -c < "$tmpd/user.txt" | tr -d ' ')"
+  printf '%s: dry run: model=%s service_tier=%s max_tokens=%s reasoning_effort=%s input_chars=%s; nothing sent\n' \
+    "$script" "$model" "$service_tier" "$max_tokens" "$effort" "$(wc -c < "$tmpd/user.txt" | tr -d ' ')"
   exit 0
 fi
 
@@ -234,19 +264,53 @@ emit_finish_or_stop() {
 }
 
 # The key goes through a curl config on stdin, never through argv.
-curl_rc=0
-code="$(printf 'header = "Authorization: Bearer %s"\n' "$FIREWORKS_API_KEY" |
-  curl -q -sS -o "$tmpd/response.json" -w '%{http_code}' --config - \
-    -H 'Content-Type: application/json' --data-binary "@$tmpd/request.json" \
-    "$base/chat/completions" 2>"$tmpd/curl.err")" || curl_rc=$?
-if [ "$curl_rc" -ne 0 ]; then
-  if [ "$curl_rc" -eq 28 ]; then
-    emit_finish_or_stop job.stopped failed timeout
-  else
-    emit_finish_or_stop job.stopped failed provider-error
+spot_attempt=1
+spot_exhausted=0
+while :; do
+  curl_rc=0
+  code="$(printf 'header = "Authorization: Bearer %s"\n' "$FIREWORKS_API_KEY" |
+    curl -q -sS -o "$tmpd/response.json" -D "$tmpd/headers.txt" -w '%{http_code}' --config - \
+      -H 'Content-Type: application/json' --data-binary "@$tmpd/request.json" \
+      "$base/chat/completions" 2>"$tmpd/curl.err")" || curl_rc=$?
+  if [ "$curl_rc" -ne 0 ]; then
+    if [ "$curl_rc" -eq 28 ]; then
+      emit_finish_or_stop job.stopped failed timeout
+    else
+      emit_finish_or_stop job.stopped failed provider-error
+    fi
+    die "request failed: $(redact "$(tr -d '\n' < "$tmpd/curl.err")" | cut -c1-200)" 3
   fi
-  die "request failed: $(redact "$(tr -d '\n' < "$tmpd/curl.err")" | cut -c1-200)" 3
-fi
+
+  spot_exhausted=0
+  if [ "$service_tier" = spot ]; then
+    case "$code" in
+      429 | 503)
+        if [ "$spot_attempt" -lt "$spot_max_attempts" ]; then
+          wait_s="$spot_retry_delay"
+          retry_after="$(tr -d '\r' < "$tmpd/headers.txt" | sed -n 's/^[Rr]etry-[Aa]fter:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n 1)"
+          case "$retry_after" in
+            '' | *[!0-9]*) ;;
+            *)
+              if [ "${#retry_after}" -gt 9 ]; then
+                wait_s="$spot_retry_cap_s"
+              else
+                retry_after=$((10#$retry_after))
+                wait_s="$retry_after"
+              fi
+              ;;
+          esac
+          [ "$wait_s" -le "$spot_retry_cap_s" ] || wait_s="$spot_retry_cap_s"
+          sleep "$wait_s"
+          spot_attempt=$((spot_attempt + 1))
+          continue
+        fi
+        spot_exhausted=1
+        ;;
+    esac
+  fi
+  break
+done
+
 if [ "$code" != 200 ]; then
   case "$code" in
     429) emit_finish_or_stop job.stopped failed rate-limit ;;
@@ -254,6 +318,9 @@ if [ "$code" != 200 ]; then
     408|504) emit_finish_or_stop job.stopped failed timeout ;;
     *) emit_finish_or_stop job.stopped failed provider-error ;;
   esac
+  if [ "$spot_exhausted" = 1 ]; then
+    die "Spot capacity unavailable after $spot_max_attempts attempts (last HTTP $code); no answer written" 3
+  fi
   msg="$(jq -r '.error.message // .error // empty' "$tmpd/response.json" 2>/dev/null | head -c 300 || true)"
   msg="$(redact "$msg")"
   die "provider returned HTTP $code: ${msg:-no message}" 3
