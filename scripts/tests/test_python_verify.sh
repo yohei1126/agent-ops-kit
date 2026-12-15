@@ -13,7 +13,7 @@ fixtures="$repo_root/scripts/tests/fixtures/python-verify"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/python-verify.XXXXXX")" && pwd -P)"
 fake_bin="$work_tmp/bin"
 argv_file="$work_tmp/argv"
 summary="$work_tmp/summary.md"
