@@ -1,0 +1,84 @@
+# Test the reusable TypeScript/JavaScript verification workflow and its script.
+# The script tests run on Linux and on macOS /bin/bash 3.2. The last job calls
+# the reusable workflow itself against a fixture project with every opt-in gate
+# turned on.
+name: TypeScript verify CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: ts-verify-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check shell syntax
+        run: for f in scripts/ts-verify.sh scripts/tests/test_ts_verify.sh scripts/tests/test_ts_verify_workflow.sh; do bash -n "$f"; done
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/ts-verify.sh scripts/tests/test_ts_verify.sh scripts/tests/test_ts_verify_workflow.sh
+
+      - name: Run ts-verify tests
+        run: bash scripts/tests/test_ts_verify.sh
+
+      - name: Check the reusable workflow structure
+        run: bash scripts/tests/test_ts_verify_workflow.sh
+
+  macos:
+    name: ts-verify-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Check shell syntax with bash 3.2
+        run: for f in scripts/ts-verify.sh scripts/tests/test_ts_verify.sh scripts/tests/test_ts_verify_workflow.sh; do /bin/bash -n "$f"; done
+
+      - name: Run ts-verify tests with bash 3.2
+        # The fake package-manager cases run everywhere. The real cases need a
+        # preinstalled fixture dependency tree and therefore run only when one exists.
+        env:
+          TS_VERIFY_REAL_NPM: "0"
+        run: |
+          /bin/bash scripts/tests/test_ts_verify.sh
+          /bin/bash scripts/tests/test_ts_verify_workflow.sh
+
+  reusable:
+    name: reusable-workflow-fixture
+    # Calls the workflow from this checkout, so a change to it is exercised
+    # before any consumer pins it. The fixture passes every gate, including
+    # fast-check properties and Stryker mutation testing.
+    uses: ./.github/workflows/ts-verify.yml
+    with:
+      working-directory: scripts/tests/fixtures/ts-verify/good
+      node-version-file: scripts/tests/fixtures/ts-verify/good/.nvmrc
+      fast-check: true
+      fast-check-runs: "32"
+      mutation: true

@@ -3,3 +3,7 @@ __pycache__/
 target/
 mutants.out*/
 scripts/tests/fixtures/rust-verify/*/Cargo.lock
+node_modules/
+coverage/
+.stryker-tmp/
+reports/mutation/

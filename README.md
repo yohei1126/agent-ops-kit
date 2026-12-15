@@ -106,6 +106,10 @@ Operators who:
   `workflow_call` workflow for Rust repositories: default gates (rustfmt, clippy,
   type check, unsafe scan, tests), opt-in proptest, Miri, and mutation testing,
   and the fail-closed verdict job.
+- [`docs/ts-verification.md`](docs/ts-verification.md) covers the reusable
+  `workflow_call` workflow for TypeScript and JavaScript repositories: strict type
+  checking, lint and format scripts, tests, opt-in fast-check properties and
+  Stryker mutation testing, and the fail-closed verdict job.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) holds all contribution rules: how to
   propose changes by pull request, the English prose review every PR needs,
   and the generic-examples policy.
