@@ -1,0 +1,67 @@
+# Test the reusable Rust verification workflow and its script. The script tests
+# run on Linux and on macOS /bin/bash 3.2. The last job calls the reusable
+# workflow itself against a fixture crate with every opt-in gate turned on.
+name: Rust verify CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: rust-verify-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        run: bash -n scripts/rust-verify.sh scripts/lib/rust-unsafe-scan.sh scripts/tests/test_rust_verify.sh scripts/tests/test_rust_verify_workflow.sh
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/rust-verify.sh scripts/lib/rust-unsafe-scan.sh scripts/tests/test_rust_verify.sh scripts/tests/test_rust_verify_workflow.sh
+
+      - name: Run rust-verify tests with the real cargo
+        run: bash scripts/tests/test_rust_verify.sh
+
+      - name: Check the reusable workflow structure
+        run: bash scripts/tests/test_rust_verify_workflow.sh
+
+  macos:
+    name: rust-verify-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: /bin/bash -n scripts/rust-verify.sh scripts/lib/rust-unsafe-scan.sh scripts/tests/test_rust_verify.sh scripts/tests/test_rust_verify_workflow.sh
+
+      - name: Run rust-verify tests with bash 3.2
+        # The fake cargo cases run everywhere. The real cargo cases run on Linux.
+        env:
+          RUST_VERIFY_REAL_CARGO: "0"
+        run: |
+          /bin/bash scripts/tests/test_rust_verify.sh
+          /bin/bash scripts/tests/test_rust_verify_workflow.sh
+
+  reusable:
+    name: reusable-workflow-fixture
+    # Calls the workflow from this checkout, so a change to it is exercised
+    # before any consumer pins it. The fixture passes every gate, including
+    # proptest, Miri, and mutation testing.
+    uses: ./.github/workflows/rust-verify.yml
+    with:
+      working-directory: scripts/tests/fixtures/rust-verify/good
+      proptest: true
+      proptest-cases: "64"
+      miri: true
+      mutants: true
+      mutants-in-diff: false

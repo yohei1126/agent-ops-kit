@@ -1,0 +1,8 @@
+[package]
+name = "rv-bad-clippy"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# An empty workspace table keeps cargo from joining a parent workspace.
+[workspace]

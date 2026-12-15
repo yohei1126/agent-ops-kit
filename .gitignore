@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+target/
+mutants.out*/
+scripts/tests/fixtures/rust-verify/*/Cargo.lock

@@ -1,0 +1,354 @@
+# Reusable deterministic verification workflow for Rust consumer repositories.
+#
+# It is callable only through workflow_call, so this public repository never
+# runs it on a consumer's code by itself. A consumer adds a thin workflow that
+# calls this file pinned to a full commit SHA. Default gates are rustfmt, clippy
+# with warnings denied, a warnings-as-errors type check, an unsafe-code scan,
+# and cargo test. proptest, Miri, and cargo-mutants are opt-in inputs.
+#
+# Every step runs scripts/rust-verify.sh, checked out from the same commit as
+# this workflow, so a maintainer runs the same commands locally. The final
+# verdict job fails closed: it fails unless every enabled job succeeded.
+# Inputs reach shell code only through env vars, never through interpolation.
+name: Rust verify
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory that holds the Cargo workspace or crate.
+        type: string
+        default: "."
+      toolchain:
+        description: Rust toolchain for the default gates, proptest, and mutants.
+        type: string
+        default: stable
+      features:
+        description: Comma or space separated cargo features. Empty means none.
+        type: string
+        default: ""
+      all-features:
+        description: Pass --all-features to the cargo commands.
+        type: boolean
+        default: false
+      locked:
+        description: Pass --locked, so a stale Cargo.lock fails the run.
+        type: boolean
+        default: false
+      unsafe-policy:
+        description: forbid (no unsafe code), document (SAFETY comment required), or off.
+        type: string
+        default: forbid
+      proptest:
+        description: Run the proptest job. Fails when no Cargo.toml lists proptest.
+        type: boolean
+        default: false
+      proptest-cases:
+        description: PROPTEST_CASES for the proptest job.
+        type: string
+        default: "256"
+      miri:
+        description: Run cargo miri test to detect undefined behavior.
+        type: boolean
+        default: false
+      miri-toolchain:
+        description: Toolchain for Miri. Miri needs a nightly toolchain.
+        type: string
+        default: nightly
+      miri-flags:
+        description: MIRIFLAGS for the Miri job. Empty means the Miri defaults.
+        type: string
+        default: ""
+      mutants:
+        description: Run cargo-mutants. Any missed mutant or timeout fails.
+        type: boolean
+        default: false
+      mutants-version:
+        description: cargo-mutants version, installed with --locked.
+        type: string
+        default: "27.1.0"
+      mutants-jobs:
+        description: Parallel mutant jobs.
+        type: string
+        default: "2"
+      mutants-timeout:
+        description: Per-mutant test timeout in seconds. Empty means the tool default.
+        type: string
+        default: ""
+      mutants-file:
+        description: One glob that limits which source files are mutated. Empty means all.
+        type: string
+        default: ""
+      mutants-in-diff:
+        description: On pull requests, mutate only the lines the pull request changed.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: rust static checks
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      FEATURES: ${{ inputs.features }}
+      ALL_FEATURES: ${{ inputs.all-features }}
+      LOCKED: ${{ inputs.locked }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      UNSAFE_POLICY: ${{ inputs.unsafe-policy }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN" \
+            --components rustfmt,clippy
+
+      - name: Run static stages
+        # Every stage runs even after one fails, so a single run reports all of them.
+        run: |
+          set -uo pipefail
+          args=(--dir "$WORKING_DIRECTORY" --unsafe-policy "$UNSAFE_POLICY")
+          if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
+          if [ "$ALL_FEATURES" = "true" ]; then args+=(--all-features); fi
+          if [ "$LOCKED" = "true" ]; then args+=(--locked); fi
+          rc=0
+          for stage in fmt clippy check unsafe; do
+            bash .agent-ops-kit/scripts/rust-verify.sh --stage "$stage" "${args[@]}" || rc=1
+          done
+          exit "$rc"
+
+  test:
+    name: cargo test
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      FEATURES: ${{ inputs.features }}
+      ALL_FEATURES: ${{ inputs.all-features }}
+      LOCKED: ${{ inputs.locked }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Run tests
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY")
+          if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
+          if [ "$ALL_FEATURES" = "true" ]; then args+=(--all-features); fi
+          if [ "$LOCKED" = "true" ]; then args+=(--locked); fi
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage test "${args[@]}"
+
+  proptest:
+    name: proptest
+    if: ${{ inputs.proptest }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      FEATURES: ${{ inputs.features }}
+      ALL_FEATURES: ${{ inputs.all-features }}
+      LOCKED: ${{ inputs.locked }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      PROPTEST_CASES_INPUT: ${{ inputs.proptest-cases }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Run property tests
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY" --proptest-cases "$PROPTEST_CASES_INPUT")
+          if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
+          if [ "$ALL_FEATURES" = "true" ]; then args+=(--all-features); fi
+          if [ "$LOCKED" = "true" ]; then args+=(--locked); fi
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage proptest "${args[@]}"
+
+  miri:
+    name: miri
+    if: ${{ inputs.miri }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      FEATURES: ${{ inputs.features }}
+      ALL_FEATURES: ${{ inputs.all-features }}
+      LOCKED: ${{ inputs.locked }}
+      MIRI_TOOLCHAIN: ${{ inputs.miri-toolchain }}
+      MIRIFLAGS: ${{ inputs.miri-flags }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install the Miri toolchain
+        run: |
+          set -euo pipefail
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$MIRI_TOOLCHAIN" --components miri,rust-src
+          (cd "$WORKING_DIRECTORY" && cargo "+$MIRI_TOOLCHAIN" miri setup)
+
+      - name: Run Miri
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY" --toolchain "$MIRI_TOOLCHAIN")
+          if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
+          if [ "$ALL_FEATURES" = "true" ]; then args+=(--all-features); fi
+          if [ "$LOCKED" = "true" ]; then args+=(--locked); fi
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage miri "${args[@]}"
+
+  mutants:
+    name: cargo mutants
+    if: ${{ inputs.mutants }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      FEATURES: ${{ inputs.features }}
+      ALL_FEATURES: ${{ inputs.all-features }}
+      LOCKED: ${{ inputs.locked }}
+      TOOLCHAIN: ${{ inputs.toolchain }}
+      MUTANTS_VERSION: ${{ inputs.mutants-version }}
+      MUTANTS_JOBS: ${{ inputs.mutants-jobs }}
+      MUTANTS_TIMEOUT: ${{ inputs.mutants-timeout }}
+      MUTANTS_FILE: ${{ inputs.mutants-file }}
+      MUTANTS_IN_DIFF: ${{ inputs.mutants-in-diff }}
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Full history lets the diff step compare with the pull request base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install the toolchain and cargo-mutants
+        run: |
+          set -euo pipefail
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage install-mutants --dir "$WORKING_DIRECTORY" \
+            --mutants-version "$MUTANTS_VERSION"
+
+      - name: Run mutation tests
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY" --mutants-jobs "$MUTANTS_JOBS")
+          if [ -n "$FEATURES" ]; then args+=(--features "$FEATURES"); fi
+          if [ "$ALL_FEATURES" = "true" ]; then args+=(--all-features); fi
+          if [ "$LOCKED" = "true" ]; then args+=(--locked); fi
+          if [ -n "$MUTANTS_TIMEOUT" ]; then args+=(--mutants-timeout "$MUTANTS_TIMEOUT"); fi
+          if [ -n "$MUTANTS_FILE" ]; then args+=(--mutants-file "$MUTANTS_FILE"); fi
+          # On a pull request, mutate only the changed lines. Paths in the diff
+          # are relative to the working directory, which is where cargo runs.
+          if [ "$MUTANTS_IN_DIFF" = "true" ] && [ "$EVENT_NAME" = "pull_request" ]; then
+            (cd "$WORKING_DIRECTORY" && git diff --relative "$BASE_SHA"...HEAD) > "$RUNNER_TEMP/mutants.diff"
+            args+=(--mutants-in-diff "$RUNNER_TEMP/mutants.diff")
+          fi
+          bash .agent-ops-kit/scripts/rust-verify.sh --stage mutants "${args[@]}"
+
+  verdict:
+    name: rust verification
+    # Fails closed. A skipped, cancelled, or failed enabled job fails this job,
+    # so a consumer can require this one job name in branch protection.
+    if: ${{ always() }}
+    needs:
+      - static
+      - test
+      - proptest
+      - miri
+      - mutants
+    runs-on: ubuntu-latest
+    env:
+      ENABLE_PROPTEST: ${{ inputs.proptest }}
+      ENABLE_MIRI: ${{ inputs.miri }}
+      ENABLE_MUTANTS: ${{ inputs.mutants }}
+      RESULT_STATIC: ${{ needs.static.result }}
+      RESULT_TEST: ${{ needs.test.result }}
+      RESULT_PROPTEST: ${{ needs.proptest.result }}
+      RESULT_MIRI: ${{ needs.miri.result }}
+      RESULT_MUTANTS: ${{ needs.mutants.result }}
+    steps:
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Combine job results
+        run: bash .agent-ops-kit/scripts/rust-verify.sh --stage verdict
