@@ -35,7 +35,10 @@ Options (env in brackets):
                          accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex]
                          Also supports the Flex routers
                          accounts/fireworks/routers/glm-5p3-flex and
-                         accounts/fireworks/routers/glm-5p3-flash-flex
+                         accounts/fireworks/routers/glm-5p3-flash-flex.
+                         These GLM 5.3 routers reject reasoning_effort none,
+                         so pass --reasoning-effort low (or another non-none
+                         value) with them.
   --service-tier V       default (no service_tier key) or spot
                          [FIREWORKS_SERVICE_TIER, default default]. Spot sends
                          service_tier:"spot" and retries HTTP 429 or 503 at
