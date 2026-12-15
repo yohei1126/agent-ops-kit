@@ -3,3 +3,4 @@ __pycache__/
 target/
 mutants.out*/
 scripts/tests/fixtures/rust-verify/*/Cargo.lock
+*.test
