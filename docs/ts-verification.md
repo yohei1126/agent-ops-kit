@@ -75,8 +75,9 @@ Each is off by default.
 | `mutation` | `node_modules/.bin/stryker run` with a generated JSON config | Fails when `package.json` does not list `@stryker-mutator/core`. The default break threshold is 100, so a surviving mutant fails the job |
 
 Property tests normally live in the same test suite and use `fast-check`. The
-separate job reruns that suite with a deterministic case count. A project can read
-`FC_NUM_RUNS` through fast-check's normal environment support.
+separate job reruns that suite with a deterministic case count. fast-check does not read
+`FC_NUM_RUNS` by itself, so a project applies it in its test setup, for example
+`fc.configureGlobal({ numRuns: Number(process.env.FC_NUM_RUNS ?? 100) })`.
 
 Stryker behavior belongs in the consumer's committed JSON Stryker configuration:
 the files mutated, test runner, timeouts, and reporters. The workflow reads the first

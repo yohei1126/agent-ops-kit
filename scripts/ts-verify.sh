@@ -130,15 +130,16 @@ process.exit(1);
 }
 
 # exact_package_manager_pin: true when packageManager names the selected manager
-# at one exact semantic version. corepack uses that pin, so the install does not
-# resolve a floating package-manager version.
+# at one exact semantic version, with an optional corepack integrity hash.
+# corepack uses that pin, so the install does not resolve a floating
+# package-manager version.
 exact_package_manager_pin() {
   TS_VERIFY_PACKAGE_JSON="$package_json" TS_VERIFY_PM="$package_manager" node -e '
 const fs = require("fs");
 const pkg = JSON.parse(fs.readFileSync(process.env.TS_VERIFY_PACKAGE_JSON, "utf8"));
 const value = typeof pkg.packageManager === "string" ? pkg.packageManager : "";
 const escaped = process.env.TS_VERIFY_PM.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const re = new RegExp("^" + escaped + "@[0-9]+\\.[0-9]+\\.[0-9]+$");
+const re = new RegExp("^" + escaped + "@[0-9]+\\.[0-9]+\\.[0-9]+(\\+sha(224|256|384|512)\\.[0-9a-f]+)?$");
 process.exit(re.test(value) ? 0 : 1);
 ' > /dev/null 2>&1
 }

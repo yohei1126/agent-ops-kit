@@ -138,6 +138,10 @@ pnpm install --frozen-lockfile"
 package_json_edit "$work/package.json" pin pnpm
 run_fake --stage setup --dir "$work" --package-manager pnpm
 expect "4: pnpm setup without an exact pin fails closed" 1 ""
+package_json_edit "$work/package.json" pin pnpm@9.15.0+sha512.0123abcd
+run_fake --stage setup --dir "$work" --package-manager pnpm
+expect "4a: pnpm setup accepts a corepack integrity hash" 0 "corepack enable
+pnpm install --frozen-lockfile"
 package_json_edit "$work/package.json" pin pnpm@9.15.0
 
 package_json_edit "$work/package.json" pin yarn@4.5.3
