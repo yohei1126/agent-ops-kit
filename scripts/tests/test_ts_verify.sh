@@ -109,7 +109,7 @@ cat > "$work/package.json" <<'JSON'
   "devDependencies": {
     "@stryker-mutator/core": "8.7.1",
     "fast-check": "3.23.2",
-    "typescript": "5.6.3"
+    "typescript": "5.9.3"
   }
 }
 JSON
