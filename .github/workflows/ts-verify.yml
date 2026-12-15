@@ -1,0 +1,246 @@
+# Reusable deterministic verification workflow for TypeScript and JavaScript
+# consumer repositories.
+#
+# It is callable only through workflow_call, so this public repository never
+# runs it on a consumer's code by itself. A consumer adds a thin workflow that
+# calls this file pinned to a full commit SHA. Default gates are strict
+# TypeScript checking, lint, format checking, and the project test suite.
+# fast-check property tests and Stryker mutation tests are opt-in inputs.
+#
+# Every step runs scripts/ts-verify.sh, checked out from the same commit as
+# this workflow, so a maintainer runs the same commands locally. The final
+# verdict job fails closed: it fails unless every enabled job succeeded.
+# Inputs reach shell code only through env vars, never through interpolation.
+name: TypeScript verify
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory that holds the Node project.
+        type: string
+        default: "."
+      node-version-file:
+        description: File read by actions/setup-node, such as .nvmrc or package.json.
+        type: string
+        default: .nvmrc
+      package-manager:
+        description: npm, pnpm, or yarn. npm is the deterministic default and uses npm ci.
+        type: string
+        default: npm
+      fast-check:
+        description: Run the property-test job. Fails when fast-check is not a dependency.
+        type: boolean
+        default: false
+      fast-check-runs:
+        description: FC_NUM_RUNS for the property-test job.
+        type: string
+        default: "256"
+      mutation:
+        description: Run Stryker mutation testing. Fails when @stryker-mutator/core is not a dependency.
+        type: boolean
+        default: false
+      mutation-break:
+        description: Stryker mutation-score break threshold, from 1 through 100.
+        type: string
+        default: "100"
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: ts static checks
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      PACKAGE_MANAGER: ${{ inputs.package-manager }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Set up Node
+        # v7.1.0. The repository requires a full commit SHA. The version file
+        # keeps the runtime pin in the consuming repository.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - name: Install locked dependencies
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER"
+
+      - name: Run static stages
+        # Every stage runs even after one fails, so a single run reports all of them.
+        run: |
+          set -uo pipefail
+          rc=0
+          for stage in typecheck lint format; do
+            bash .agent-ops-kit/scripts/ts-verify.sh --stage "$stage" --dir "$WORKING_DIRECTORY" \
+              --package-manager "$PACKAGE_MANAGER" || rc=1
+          done
+          exit "$rc"
+
+  test:
+    name: project tests
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      PACKAGE_MANAGER: ${{ inputs.package-manager }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Set up Node
+        # v7.1.0. See the static job for the version-file rule.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - name: Install locked dependencies
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER"
+
+      - name: Run tests
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage test --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER"
+
+  property:
+    name: fast-check properties
+    if: ${{ inputs.fast-check }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      PACKAGE_MANAGER: ${{ inputs.package-manager }}
+      FAST_CHECK_RUNS: ${{ inputs.fast-check-runs }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Set up Node
+        # v7.1.0. See the static job for the version-file rule.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - name: Install locked dependencies
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER"
+
+      - name: Run property tests
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage property --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER" --fast-check-runs "$FAST_CHECK_RUNS"
+
+  mutation:
+    name: stryker mutation tests
+    if: ${{ inputs.mutation }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      PACKAGE_MANAGER: ${{ inputs.package-manager }}
+      MUTATION_BREAK: ${{ inputs.mutation-break }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Set up Node
+        # v7.1.0. See the static job for the version-file rule.
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: ${{ inputs.node-version-file }}
+
+      - name: Install locked dependencies
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER"
+
+      - name: Run mutation tests
+        run: |
+          bash .agent-ops-kit/scripts/ts-verify.sh --stage mutation --dir "$WORKING_DIRECTORY" \
+            --package-manager "$PACKAGE_MANAGER" --mutation-break "$MUTATION_BREAK"
+
+  verdict:
+    name: ts verification
+    # Fails closed. A skipped, cancelled, or failed enabled job fails this job,
+    # so a consumer can require this one job name in branch protection.
+    if: ${{ always() }}
+    needs:
+      - static
+      - test
+      - property
+      - mutation
+    runs-on: ubuntu-latest
+    env:
+      ENABLE_PROPERTY: ${{ inputs.fast-check }}
+      ENABLE_MUTATION: ${{ inputs.mutation }}
+      RESULT_STATIC: ${{ needs.static.result }}
+      RESULT_TEST: ${{ needs.test.result }}
+      RESULT_PROPERTY: ${{ needs.property.result }}
+      RESULT_MUTATION: ${{ needs.mutation.result }}
+    steps:
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Combine job results
+        run: bash .agent-ops-kit/scripts/ts-verify.sh --stage verdict

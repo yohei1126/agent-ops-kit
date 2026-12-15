@@ -1,0 +1,10 @@
+{
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "npm run test:unit"
+  },
+  "mutate": ["src/**/*.js"],
+  "coverageAnalysis": "off",
+  "reporters": ["clear-text", "progress"],
+  "timeoutMS": 10000
+}

@@ -1,0 +1,15 @@
+{
+  "name": "tsv-bad-tsc",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "lint": "node scripts/lint.js",
+    "format:check": "node scripts/format-check.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@types/node": "22.10.1",
+    "typescript": "5.9.3"
+  }
+}

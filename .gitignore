@@ -9,3 +9,7 @@ scripts/tests/fixtures/rust-verify/*/Cargo.lock
 .hypothesis/
 .mutmut-cache
 *.test
+node_modules/
+coverage/
+.stryker-tmp/
+reports/mutation/
