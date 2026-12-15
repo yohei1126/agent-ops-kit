@@ -204,6 +204,30 @@ expect_err '19: error still names the required variable' 'requires token variabl
 run_cli set example-owner "$fake_secret"
 expect_status '20: shorthand with token value as the variable name fails' 1
 
+printf '== missing jq keeps exit 3 ==\n'
+
+# A PATH with bash and the usual tools but no jq.
+nojq_bin="$work_tmp/nojq-bin"
+mkdir -p "$nojq_bin"
+for tool in bash env cat dirname; do
+  src="$(command -v "$tool")" && ln -s "$src" "$nojq_bin/$tool"
+done
+stdout_file="$work_tmp/stdout"
+stderr_file="$work_tmp/stderr"
+env -i PATH="$nojq_bin" GH_TOKEN_OWNERS_FILE="$mapping" GH_TOKEN_EXAMPLE_OWNER="$fake_secret" \
+  bash "$cli" check example-owner GH_TOKEN_EXAMPLE_OWNER >"$stdout_file" 2>"$stderr_file"
+status=$?
+out="$(cat "$stdout_file")"
+err="$(cat "$stderr_file")"
+cat "$stdout_file" "$stderr_file" >> "$all_output"
+expect_status '21: check without jq keeps exit 3' 3
+expect_err '21: missing jq is explained' 'jq is required'
+env -i PATH="$nojq_bin" GH_TOKEN_OWNERS_FILE="$mapping" \
+  bash "$cli" name example-owner >"$stdout_file" 2>"$stderr_file"
+status=$?
+cat "$stdout_file" "$stderr_file" >> "$all_output"
+expect_status '22: name lookup without jq exits 3' 3
+
 printf '== token-value secrecy ==\n'
 
 if grep -Fq "$fake_secret" "$all_output"; then

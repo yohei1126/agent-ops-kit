@@ -123,8 +123,11 @@ gh_token_check() {
     gh_token_error "invalid token variable name (expected an environment variable name)"
     return 2
   fi
-  if ! required="$(gh_token_var_for_owner "$subject")"; then
-    return 2
+  local lookup_status=0
+  required="$(gh_token_var_for_owner "$subject")" || lookup_status=$?
+  if [ "$lookup_status" -ne 0 ]; then
+    # Keep the lookup status, including 3 when jq is missing.
+    return "$lookup_status"
   fi
   owner="$(gh_token_subject_owner "$subject")"
 
