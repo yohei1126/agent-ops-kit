@@ -20,6 +20,13 @@
 # id outside the pinned list, or a non-digit timeout prints a one-line
 # reason and exits 2 before anything starts.
 #
+# A free model is the one exception to the pinned list. Which ids count
+# is consumer config (free_models on an agent that uses the goat adapter
+# in the agent config), never a kit default. Such a model is refused
+# unless every remote of the target worktree is on github.com and GitHub
+# reports each repository as PUBLIC; any other or unknown answer refuses,
+# with exit 2 and nothing started. Pinned models skip that gate.
+#
 # The login status output goes to a private temp file that an EXIT trap
 # removes; its content is never printed, and nothing from the environment
 # is printed.
@@ -78,11 +85,19 @@ Models:
     deepseek/deepseek-v4.1-flash
     google/gemini-4-argon
   Any other id, or any flag not listed here, exits 2 and starts nothing.
+  The one exception is a free model id listed as free_models on a goat
+  agent in the agent config (AGENT_OPS_KIT_CONFIG, default
+  $HOME/.config/agent-ops-kit/agents.json). It runs only when every remote
+  of the worktree is on github.com and GitHub reports each repository as
+  PUBLIC; an unknown or non-public repository exits 2 and starts nothing.
 
 Environment:
   GOAT_CMD
       Agent binary name or path (default: cmd). Passed through to the
       adapter unchanged.
+  AGENT_OPS_KIT_CONFIG
+      Agent config path, read only to look up free_models for an id that
+      is not pinned.
   COMMANDCODE_STATUS_TIMEOUT
       Login status timeout in seconds, digits only (default: 30). A
       non-digit value exits 2.
@@ -108,7 +123,33 @@ die_usage() {
   exit 2
 }
 
+# free_model_listed <id>: true when the agent config lists the id as a free
+# model on an agent that uses the goat adapter. A missing or invalid config,
+# a missing jq, or no match is false.
+free_model_listed() {
+  local want="$1"
+  local cfg_path listed line
+  command -v jq >/dev/null 2>&1 || return 1
+  [ -r "$script_dir/lib/agent-config.sh" ] || return 1
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=lib/agent-config.sh
+  . "$script_dir/lib/agent-config.sh"
+  cfg_path="$(agent_config_path)"
+  [ -f "$cfg_path" ] || return 1
+  agent_config_load "$cfg_path" || return 1
+  listed="$(agent_config_adapter_free_models goat)" || return 1
+  while IFS= read -r line; do
+    if [ -n "$line" ] && [ "$line" = "$want" ]; then
+      return 0
+    fi
+  done <<EOF
+$listed
+EOF
+  return 1
+}
+
 check=0
+free_model=0
 mode=""
 model=""
 positionals=()
@@ -166,7 +207,13 @@ else
   [ -n "$model" ] || die_usage "missing --model"
   case "$model" in
     moonshotai/kimi-k3.1-pro | deepseek/deepseek-v4-pro | deepseek/deepseek-v4.1-flash | google/gemini-4-argon) ;;
-    *) die_usage "model id is not pinned: $model" ;;
+    *)
+      if free_model_listed "$model"; then
+        free_model=1
+      else
+        die_usage "model id is not pinned: $model"
+      fi
+      ;;
   esac
 fi
 
@@ -266,6 +313,95 @@ adapter="$repo_root/scripts/agents/goat/run"
 if [ ! -f "$adapter" ]; then
   printf 'commandcode-wrapper: adapter not found: %s\n' "$adapter" >&2
   exit 127
+fi
+
+# repo_slug_from_url <url>: prints owner/name for a github.com remote url
+# (https with optional credentials, ssh://, or scp-style); false for any
+# other host or shape.
+repo_slug_from_url() {
+  local url="$1"
+  local rest authority path owner name
+  case "$url" in
+    https://*) rest="${url#https://}" ;;
+    ssh://*) rest="${url#ssh://}" ;;
+    git@github.com:*) rest="github.com/${url#git@github.com:}" ;;
+    *) return 1 ;;
+  esac
+  case "$rest" in
+    */*) ;;
+    *) return 1 ;;
+  esac
+  authority="${rest%%/*}"
+  path="${rest#*/}"
+  [ "${authority##*@}" = "github.com" ] || return 1
+  path="${path%/}"
+  path="${path%.git}"
+  case "$path" in
+    */*/* | */ | /* | '') return 1 ;;
+    */*) ;;
+    *) return 1 ;;
+  esac
+  owner="${path%%/*}"
+  name="${path#*/}"
+  [[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || return 1
+  [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  printf '%s/%s\n' "$owner" "$name"
+}
+
+# refuse_free_model <reason>: the repository is not confirmed public.
+refuse_free_model() {
+  printf 'commandcode-wrapper: the repository is not confirmed public (%s); the free model is refused: %s\n' "$1" "$model" >&2
+  exit 2
+}
+
+# require_public_repo <worktree>: fails closed. Every fetch and push url of
+# every remote must be a github.com repository that GitHub reports as
+# exactly PUBLIC; anything missing, unparsable, or unknown refuses.
+require_public_repo() {
+  local wt="${1:-}"
+  local remote url slug seen visibility gh_bin
+  local remotes urls
+  seen=" "
+  if [ -z "$wt" ] || [ ! -d "$wt" ]; then
+    refuse_free_model "no worktree to inspect"
+  fi
+  remotes="$(git -C "$wt" remote 2>/dev/null)" || refuse_free_model "not a git worktree"
+  [ -n "$remotes" ] || refuse_free_model "the worktree has no remote"
+  gh_bin="$(command -v gh 2>/dev/null)" || refuse_free_model "gh is not installed"
+  while IFS= read -r remote; do
+    [ -n "$remote" ] || continue
+    urls="$(git -C "$wt" remote get-url --all "$remote" 2>/dev/null; git -C "$wt" remote get-url --push --all "$remote" 2>/dev/null)" ||
+      refuse_free_model "a remote url could not be read"
+    while IFS= read -r url; do
+      [ -n "$url" ] || continue
+      slug="$(repo_slug_from_url "$url")" || refuse_free_model "a remote is not a github.com repository"
+      case "$seen" in
+        *" $slug "*) continue ;;
+      esac
+      seen="$seen$slug "
+      if [ -n "$timeout_cmd" ]; then
+        visibility="$("$timeout_cmd" "$status_timeout" env -u COMMAND_CODE_API_KEY \
+          GH_HOST=github.com GH_PROMPT_DISABLED=1 GH_PAGER=cat \
+          "$gh_bin" repo view "$slug" --json visibility --jq .visibility </dev/null 2>/dev/null)" ||
+          refuse_free_model "the visibility lookup failed for $slug"
+      else
+        visibility="$(env -u COMMAND_CODE_API_KEY \
+          GH_HOST=github.com GH_PROMPT_DISABLED=1 GH_PAGER=cat \
+          "$gh_bin" repo view "$slug" --json visibility --jq .visibility </dev/null 2>/dev/null)" ||
+          refuse_free_model "the visibility lookup failed for $slug"
+      fi
+      [ "$visibility" = "PUBLIC" ] || refuse_free_model "$slug is not reported as PUBLIC"
+    done <<EOF_URLS
+$urls
+EOF_URLS
+  done <<EOF_REMOTES
+$remotes
+EOF_REMOTES
+  [ "$seen" != " " ] || refuse_free_model "no remote url found"
+}
+
+if [ "$free_model" = 1 ]; then
+  require_public_repo "${positionals[0]:-}"
 fi
 
 login_check
