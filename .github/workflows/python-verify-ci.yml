@@ -1,0 +1,75 @@
+# Test the reusable Python verification workflow and its script. The script
+# tests run on Linux with the real tools and on macOS /bin/bash 3.2 with fake
+# tools. The last job calls the reusable workflow itself against a fixture
+# project with every opt-in gate turned on.
+name: Python verify CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: python-verify-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        run: bash -n scripts/python-verify.sh scripts/tests/test_python_verify.sh scripts/tests/test_python_verify_workflow.sh
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/python-verify.sh scripts/tests/test_python_verify.sh scripts/tests/test_python_verify_workflow.sh
+
+      - name: Set up Python
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+
+      - name: Install the tools the fixture tests use
+        run: python -m pip install ruff mypy pytest hypothesis mutmut==2.5.1
+
+      - name: Run python-verify tests with the real tools
+        run: bash scripts/tests/test_python_verify.sh
+
+      - name: Check the reusable workflow structure
+        run: bash scripts/tests/test_python_verify_workflow.sh
+
+  macos:
+    name: python-verify-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: /bin/bash -n scripts/python-verify.sh scripts/tests/test_python_verify.sh scripts/tests/test_python_verify_workflow.sh
+
+      - name: Run python-verify tests with bash 3.2
+        # The fake tool cases run everywhere. The real tool cases run on Linux.
+        env:
+          PYTHON_VERIFY_REAL_TOOLS: "0"
+        run: |
+          /bin/bash scripts/tests/test_python_verify.sh
+          /bin/bash scripts/tests/test_python_verify_workflow.sh
+
+  reusable:
+    name: reusable-workflow-fixture
+    # Calls the workflow from this checkout, so a change to it is exercised
+    # before any consumer pins it. The fixture passes every gate, including
+    # Hypothesis and mutation testing.
+    uses: ./.github/workflows/python-verify.yml
+    with:
+      working-directory: scripts/tests/fixtures/python-verify/good
+      requirements: requirements.txt
+      hypothesis: true
+      mutants: true

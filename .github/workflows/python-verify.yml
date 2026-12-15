@@ -1,0 +1,325 @@
+# Reusable deterministic verification workflow for Python consumer repositories.
+#
+# It is callable only through workflow_call, so this public repository never
+# runs it on a consumer's code by itself. A consumer adds a thin workflow that
+# calls this file pinned to a full commit SHA. Default gates are ruff format
+# check, ruff lint, mypy in strict mode, and pytest. Hypothesis property tests
+# and mutmut mutation testing are opt-in inputs.
+#
+# Every step runs scripts/python-verify.sh, checked out from the same commit as
+# this workflow, so a maintainer runs the same commands locally. The final
+# verdict job fails closed: it fails unless every enabled job succeeded.
+# Inputs reach shell code only through env vars, never through interpolation.
+name: Python verify
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory that holds the Python project.
+        type: string
+        default: "."
+      python-version:
+        description: Python version for every job.
+        type: string
+        default: "3.13"
+      ruff-version:
+        description: ruff version, such as 0.9.0. Empty means the latest release.
+        type: string
+        default: ""
+      mypy-version:
+        description: mypy version. Empty means the latest release.
+        type: string
+        default: ""
+      pytest-version:
+        description: pytest version. Empty means the latest release.
+        type: string
+        default: ""
+      requirements:
+        description: Requirements file, relative to the working directory, installed with pip install -r.
+        type: string
+        default: ""
+      install-project:
+        description: Run pip install -e . in the working directory after the tools.
+        type: boolean
+        default: false
+      extras:
+        description: Comma separated extras for install-project.
+        type: string
+        default: ""
+      mypy-strict:
+        description: Pass --strict to mypy.
+        type: boolean
+        default: true
+      mypy-target:
+        description: Path that mypy checks, relative to the working directory.
+        type: string
+        default: "."
+      hypothesis:
+        description: Run the Hypothesis job. Fails when no dependency file lists hypothesis.
+        type: boolean
+        default: false
+      hypothesis-seed:
+        description: Seed for the Hypothesis job, so a failure is reproducible.
+        type: string
+        default: "0"
+      mutants:
+        description: Run mutmut. Any survived, timed out, or suspicious mutant fails.
+        type: boolean
+        default: false
+      mutants-version:
+        description: mutmut version, an exact x.y.z release.
+        type: string
+        default: "2.5.1"
+      mutants-paths:
+        description: Paths mutmut mutates, comma separated. Empty means the project's mutmut config.
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: python static checks
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      RUFF_VERSION: ${{ inputs.ruff-version }}
+      MYPY_VERSION: ${{ inputs.mypy-version }}
+      PYTEST_VERSION: ${{ inputs.pytest-version }}
+      REQUIREMENTS: ${{ inputs.requirements }}
+      INSTALL_PROJECT: ${{ inputs.install-project }}
+      EXTRAS: ${{ inputs.extras }}
+      MYPY_STRICT: ${{ inputs.mypy-strict }}
+      MYPY_TARGET: ${{ inputs.mypy-target }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+      - name: Set up Python
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install the tools
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY")
+          if [ -n "$RUFF_VERSION" ]; then args+=(--ruff-version "$RUFF_VERSION"); fi
+          if [ -n "$MYPY_VERSION" ]; then args+=(--mypy-version "$MYPY_VERSION"); fi
+          if [ -n "$PYTEST_VERSION" ]; then args+=(--pytest-version "$PYTEST_VERSION"); fi
+          if [ -n "$REQUIREMENTS" ]; then args+=(--requirements "$REQUIREMENTS"); fi
+          if [ "$INSTALL_PROJECT" = "true" ]; then args+=(--install-project); fi
+          if [ -n "$EXTRAS" ]; then args+=(--extras "$EXTRAS"); fi
+          bash .agent-ops-kit/scripts/python-verify.sh --stage install "${args[@]}"
+
+      - name: Run static stages
+        # Every stage runs even after one fails, so a single run reports all of them.
+        run: |
+          set -uo pipefail
+          rc=0
+          bash .agent-ops-kit/scripts/python-verify.sh --stage format --dir "$WORKING_DIRECTORY" || rc=1
+          bash .agent-ops-kit/scripts/python-verify.sh --stage lint --dir "$WORKING_DIRECTORY" || rc=1
+          bash .agent-ops-kit/scripts/python-verify.sh --stage typecheck --dir "$WORKING_DIRECTORY" \
+            --mypy-strict "$MYPY_STRICT" --mypy-target "$MYPY_TARGET" || rc=1
+          exit "$rc"
+
+  test:
+    name: pytest
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      RUFF_VERSION: ${{ inputs.ruff-version }}
+      MYPY_VERSION: ${{ inputs.mypy-version }}
+      PYTEST_VERSION: ${{ inputs.pytest-version }}
+      REQUIREMENTS: ${{ inputs.requirements }}
+      INSTALL_PROJECT: ${{ inputs.install-project }}
+      EXTRAS: ${{ inputs.extras }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+      - name: Set up Python
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install the tools
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY")
+          if [ -n "$RUFF_VERSION" ]; then args+=(--ruff-version "$RUFF_VERSION"); fi
+          if [ -n "$MYPY_VERSION" ]; then args+=(--mypy-version "$MYPY_VERSION"); fi
+          if [ -n "$PYTEST_VERSION" ]; then args+=(--pytest-version "$PYTEST_VERSION"); fi
+          if [ -n "$REQUIREMENTS" ]; then args+=(--requirements "$REQUIREMENTS"); fi
+          if [ "$INSTALL_PROJECT" = "true" ]; then args+=(--install-project); fi
+          if [ -n "$EXTRAS" ]; then args+=(--extras "$EXTRAS"); fi
+          bash .agent-ops-kit/scripts/python-verify.sh --stage install "${args[@]}"
+
+      - name: Run tests
+        run: bash .agent-ops-kit/scripts/python-verify.sh --stage test --dir "$WORKING_DIRECTORY"
+
+  hypothesis:
+    name: hypothesis
+    if: ${{ inputs.hypothesis }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      RUFF_VERSION: ${{ inputs.ruff-version }}
+      MYPY_VERSION: ${{ inputs.mypy-version }}
+      PYTEST_VERSION: ${{ inputs.pytest-version }}
+      REQUIREMENTS: ${{ inputs.requirements }}
+      INSTALL_PROJECT: ${{ inputs.install-project }}
+      EXTRAS: ${{ inputs.extras }}
+      HYPOTHESIS_SEED: ${{ inputs.hypothesis-seed }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+      - name: Set up Python
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install the tools
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY")
+          if [ -n "$RUFF_VERSION" ]; then args+=(--ruff-version "$RUFF_VERSION"); fi
+          if [ -n "$MYPY_VERSION" ]; then args+=(--mypy-version "$MYPY_VERSION"); fi
+          if [ -n "$PYTEST_VERSION" ]; then args+=(--pytest-version "$PYTEST_VERSION"); fi
+          if [ -n "$REQUIREMENTS" ]; then args+=(--requirements "$REQUIREMENTS"); fi
+          if [ "$INSTALL_PROJECT" = "true" ]; then args+=(--install-project); fi
+          if [ -n "$EXTRAS" ]; then args+=(--extras "$EXTRAS"); fi
+          args+=(--with-hypothesis)
+          bash .agent-ops-kit/scripts/python-verify.sh --stage install "${args[@]}"
+
+      - name: Run property-based tests
+        run: bash .agent-ops-kit/scripts/python-verify.sh --stage hypothesis --dir "$WORKING_DIRECTORY" --hypothesis-seed "$HYPOTHESIS_SEED"
+
+  mutants:
+    name: mutmut
+    if: ${{ inputs.mutants }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      RUFF_VERSION: ${{ inputs.ruff-version }}
+      MYPY_VERSION: ${{ inputs.mypy-version }}
+      PYTEST_VERSION: ${{ inputs.pytest-version }}
+      REQUIREMENTS: ${{ inputs.requirements }}
+      INSTALL_PROJECT: ${{ inputs.install-project }}
+      EXTRAS: ${{ inputs.extras }}
+      MUTANTS_VERSION: ${{ inputs.mutants-version }}
+      MUTANTS_PATHS: ${{ inputs.mutants-paths }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+      - name: Set up Python
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python-version }}
+
+      - name: Install the tools and mutmut
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY")
+          if [ -n "$RUFF_VERSION" ]; then args+=(--ruff-version "$RUFF_VERSION"); fi
+          if [ -n "$MYPY_VERSION" ]; then args+=(--mypy-version "$MYPY_VERSION"); fi
+          if [ -n "$PYTEST_VERSION" ]; then args+=(--pytest-version "$PYTEST_VERSION"); fi
+          if [ -n "$REQUIREMENTS" ]; then args+=(--requirements "$REQUIREMENTS"); fi
+          if [ "$INSTALL_PROJECT" = "true" ]; then args+=(--install-project); fi
+          if [ -n "$EXTRAS" ]; then args+=(--extras "$EXTRAS"); fi
+          args+=(--with-mutmut "$MUTANTS_VERSION")
+          bash .agent-ops-kit/scripts/python-verify.sh --stage install "${args[@]}"
+
+      - name: Run mutation tests
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY")
+          if [ -n "$MUTANTS_PATHS" ]; then args+=(--mutants-paths "$MUTANTS_PATHS"); fi
+          bash .agent-ops-kit/scripts/python-verify.sh --stage mutants "${args[@]}"
+
+  verdict:
+    name: python verification
+    # Fails closed. A skipped, cancelled, or failed enabled job fails this job,
+    # so a consumer can require this one job name in branch protection.
+    if: ${{ always() }}
+    needs:
+      - static
+      - test
+      - hypothesis
+      - mutants
+    runs-on: ubuntu-latest
+    env:
+      ENABLE_HYPOTHESIS: ${{ inputs.hypothesis }}
+      ENABLE_MUTANTS: ${{ inputs.mutants }}
+      RESULT_STATIC: ${{ needs.static.result }}
+      RESULT_TEST: ${{ needs.test.result }}
+      RESULT_HYPOTHESIS: ${{ needs.hypothesis.result }}
+      RESULT_MUTANTS: ${{ needs.mutants.result }}
+    steps:
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Combine job results
+        run: bash .agent-ops-kit/scripts/python-verify.sh --stage verdict

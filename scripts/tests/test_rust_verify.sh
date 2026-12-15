@@ -12,7 +12,7 @@ fixtures="$repo_root/scripts/tests/fixtures/rust-verify"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test_rust_verify.XXXXXX")" && pwd -P)"
 fake_bin="$work_tmp/bin"
 argv_file="$work_tmp/argv"
 env_file="$work_tmp/env"

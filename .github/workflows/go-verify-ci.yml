@@ -1,0 +1,69 @@
+# Test the reusable Go verification workflow and its script. The script tests
+# run on Linux and on macOS /bin/bash 3.2. The last job calls the reusable
+# workflow itself against a fixture module with every opt-in gate turned on.
+name: Go verify CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    name: go-verify-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        # bash -n reads only its first file operand, so check each file.
+        run: for f in scripts/go-verify.sh scripts/tests/test_go_verify.sh scripts/tests/test_go_verify_workflow.sh; do bash -n "$f"; done
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/go-verify.sh scripts/tests/test_go_verify.sh scripts/tests/test_go_verify_workflow.sh
+
+      - name: Run go-verify tests with the real Go toolchain
+        run: bash scripts/tests/test_go_verify.sh
+
+      - name: Check the reusable workflow structure
+        run: bash scripts/tests/test_go_verify_workflow.sh
+
+  macos:
+    name: go-verify-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: for f in scripts/go-verify.sh scripts/tests/test_go_verify.sh scripts/tests/test_go_verify_workflow.sh; do /bin/bash -n "$f"; done
+
+      - name: Run go-verify tests with bash 3.2
+        # The fake Go cases run everywhere. The real Go cases run on Linux.
+        env:
+          GO_VERIFY_REAL_GO: "0"
+        run: |
+          /bin/bash scripts/tests/test_go_verify.sh
+          /bin/bash scripts/tests/test_go_verify_workflow.sh
+
+  reusable:
+    name: reusable-workflow-fixture
+    # Calls the workflow from this checkout, so a change to it is exercised
+    # before any consumer pins it. The fixture passes every gate, including
+    # native fuzzing, rapid property tests, and mutation testing.
+    uses: ./.github/workflows/go-verify.yml
+    with:
+      working-directory: scripts/tests/fixtures/go-verify/good
+      fuzz: true
+      fuzz-time: 5s
+      rapid: true
+      rapid-checks: "64"
+      mutants: true
+      mutants-in-diff: false

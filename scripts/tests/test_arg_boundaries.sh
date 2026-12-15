@@ -18,7 +18,7 @@ example_config="$repo_root/templates/agent-config.example.json"
 pass=0
 fail=0
 # Physical path: launchers resolve symlinks (macOS /var is /private/var).
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test_arg_boundaries.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
 home="$work_tmp/home"

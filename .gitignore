@@ -3,6 +3,12 @@ __pycache__/
 target/
 mutants.out*/
 scripts/tests/fixtures/rust-verify/*/Cargo.lock
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.hypothesis/
+.mutmut-cache
+*.test
 node_modules/
 coverage/
 .stryker-tmp/

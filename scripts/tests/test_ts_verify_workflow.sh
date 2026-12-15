@@ -20,7 +20,7 @@ tool="$repo_root/scripts/ts-verify.sh"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ts-verify-wf.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
 ok() { pass=$((pass + 1)); printf 'ok   %s\n' "$1"; }

@@ -9,7 +9,7 @@ fixtures="$repo_root/scripts/tests/fixtures/exit-code-selfcmp"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_exit_code_selfcmp.XXXXXX")"
 err_file="$work_tmp/stderr"
 : > "$err_file"
 

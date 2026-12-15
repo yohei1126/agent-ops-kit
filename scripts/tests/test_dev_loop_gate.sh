@@ -7,7 +7,7 @@ gate="$repo_root/scripts/dev-loop-gate.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_dev_loop_gate.XXXXXX")"
 err_file="$work_tmp/stderr"
 stub_bin="$work_tmp/bin-node"
 : > "$err_file"

@@ -10,7 +10,7 @@ repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_agy_docs_launch.XXXXXX")"
 err_file="$work_tmp/stderr"
 : >"$err_file"
 

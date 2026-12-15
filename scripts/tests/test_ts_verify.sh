@@ -12,7 +12,7 @@ fixtures="$repo_root/scripts/tests/fixtures/ts-verify"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/ts-verify.XXXXXX")" && pwd -P)"
 fake_bin="$work_tmp/bin"
 argv_file="$work_tmp/argv"
 env_file="$work_tmp/env"

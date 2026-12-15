@@ -14,7 +14,7 @@ agent_probe="$repo_root/scripts/agents/goat/probe"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test_commandcode_wrapper.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
 ok() {

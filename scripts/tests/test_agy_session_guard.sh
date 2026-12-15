@@ -12,7 +12,7 @@ guard="$repo_root/scripts/lib/agy-session-guard.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d /tmp/agy-session-guard-test.XXXXXX)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/agy-session-guard-test.XXXXXX")"
 work_tmp="$(cd "$work_tmp" && pwd -P)"
 bg_pids=""
 cleanup() {
