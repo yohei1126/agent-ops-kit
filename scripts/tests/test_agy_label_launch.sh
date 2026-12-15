@@ -10,7 +10,7 @@ launcher="$repo_root/scripts/agy-label-launch.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d /tmp/agy-label-test.XXXXXX)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/agy-label-test.XXXXXX")"
 work_tmp="$(cd "$work_tmp" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 export TMPDIR=/tmp

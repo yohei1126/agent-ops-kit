@@ -16,7 +16,7 @@ fake_secret="fake-other-secret-987654"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_worker_deploy.XXXXXX")"
 bin_dir="$work_tmp/bin"
 worker_dir="$work_tmp/worker"
 ts_worker_dir="$work_tmp/worker-ts"

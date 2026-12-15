@@ -10,7 +10,7 @@ fixtures="$repo_root/scripts/tests/fixtures/agent-task-issue"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_agent_task_issue.XXXXXX")"
 home_tmp="$work_tmp/home"
 xdg_tmp="$work_tmp/xdg"
 fake_bin="$work_tmp/bin"

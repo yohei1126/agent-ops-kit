@@ -9,7 +9,7 @@ bash_bin="${BASH:-bash}"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d /tmp/instruction-hygiene.XXXXXX)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/instruction-hygiene.XXXXXX")"
 err_file="$work_tmp/stderr"
 : > "$err_file"
 

@@ -31,7 +31,7 @@ capture_repo="${AGENT_LAUNCH_CAPTURE_REPO:-}"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_agent_launch_equivalence.XXXXXX")"
 work_tmp_real="$(cd "$work_tmp" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
