@@ -3,8 +3,17 @@
 Practical ops hygiene for operators who run several specialized AI assistants
 (sidebar bots) and want lower token cost, clearer handoffs, and less chaos.
 
-This repository is documentation only. It is not an Agent Skills `SKILL.md`
-pack and does not ship runnable agents.
+Alongside the docs, the repository ships a runnable operations kit.
+`scripts/` holds shell tooling that launches and collects external coding
+agents, runs repository gates and tallies, and supports Worker deploys.
+`.github/workflows/` holds CI workflows and a reusable `workflow_call`
+Worker deploy workflow a consumer pins to a commit and calls from its own
+repository. `templates/` holds copy-ready starter files and examples, and
+`policy/` holds the gate rule data in `rules` and its test cases in `cases`.
+
+The kit is not an Agent Skills `SKILL.md` pack and does not ship runnable
+agents. The scripts launch and govern external coding agents that an
+operator installs separately.
 
 ## Who this is for
 
