@@ -8,7 +8,7 @@ gate="$repo_root/scripts/dev-loop-gate.sh"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test_model_check_fresh.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
 stub_bin="$work_tmp/bin"

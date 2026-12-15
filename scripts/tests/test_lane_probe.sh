@@ -8,7 +8,7 @@ TMPDIR=/tmp
 export TMPDIR
 
 repo_root="$(cd "$(dirname "$0")/../.." && pwd)"
-work_tmp="$(mktemp -d "$TMPDIR/lane-probe-test.XXXXXX")"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/lane-probe-test.XXXXXX")"
 trap 'rm -rf "$work_tmp"' EXIT
 pass=0
 fail=0

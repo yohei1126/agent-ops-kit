@@ -8,7 +8,7 @@ policy_eval="$repo_root/scripts/policy-eval.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_policy_eval.XXXXXX")"
 err_file="$work_tmp/stderr"
 : > "$err_file"
 

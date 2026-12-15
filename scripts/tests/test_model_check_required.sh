@@ -8,7 +8,7 @@ gate="$repo_root/scripts/dev-loop-gate.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_model_check_required.XXXXXX")"
 home_tmp="$work_tmp/home"
 mkdir -p "$home_tmp"
 err_file="$work_tmp/stderr"

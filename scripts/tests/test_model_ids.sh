@@ -9,7 +9,7 @@ gate="$repo_root/scripts/dev-loop-gate.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_model_ids.XXXXXX")"
 trap 'rm -rf "$work_tmp"' EXIT
 
 out=""

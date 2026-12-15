@@ -9,7 +9,7 @@ fixtures="$repo_root/scripts/tests/fixtures/work-graph"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_work_graph.XXXXXX")"
 home_tmp="$work_tmp/home"
 fake_bin="$work_tmp/bin"
 argv_file="$work_tmp/argv"
