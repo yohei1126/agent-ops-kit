@@ -118,7 +118,9 @@ gh_token_check() {
   local owner required
 
   if ! gh_token_valid_var_name "$selected"; then
-    gh_token_error "invalid token variable name: $selected"
+    # Do not echo the rejected argument: a caller that passed a token value
+    # by mistake would otherwise leak it.
+    gh_token_error "invalid token variable name (expected an environment variable name)"
     return 2
   fi
   if ! required="$(gh_token_var_for_owner "$subject")"; then
@@ -127,7 +129,8 @@ gh_token_check() {
   owner="$(gh_token_subject_owner "$subject")"
 
   if [ "$selected" != "$required" ]; then
-    gh_token_error "owner $owner requires token variable $required, not $selected"
+    # The selected argument is not echoed: it may be a token value passed by mistake.
+    gh_token_error "owner $owner requires token variable $required, but a different variable was selected"
     gh_token_correct_usage "$subject" "$required"
     return 1
   fi

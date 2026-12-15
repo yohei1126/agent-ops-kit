@@ -136,7 +136,7 @@ printf '== mismatch and lookup failures ==\n'
 run_cli set check example-owner/repo GH_TOKEN_EXAMPLE_ORG
 expect_status '7: mismatched owner and variable fails' 1
 expect_err '7: error names the required variable' 'requires token variable GH_TOKEN_EXAMPLE_OWNER'
-expect_err '7: error names the selected variable' 'not GH_TOKEN_EXAMPLE_ORG'
+expect_err '7: error says a different variable was selected' 'but a different variable was selected'
 expect_err '7: error shows correct invocation' "correct use: GH_TOKEN=\"\$GH_TOKEN_EXAMPLE_OWNER\" gh ... -R example-owner/repo"
 
 run_cli set check unknown-owner GH_TOKEN_EXAMPLE_OWNER
@@ -195,6 +195,14 @@ expect_err '16: invalid owner is explained' 'invalid GitHub owner name'
 run_cli set check example-owner/repo/extra GH_TOKEN_EXAMPLE_OWNER
 expect_status '17: subject with extra path parts fails' 2
 expect_err '17: malformed subject is explained' 'expected OWNER or OWNER/REPO'
+
+# A caller that passes the token value itself instead of the variable name
+# must not see that value echoed back.
+run_cli set check example-owner "$fake_secret"
+expect_status '19: token value passed as the variable name fails' 1
+expect_err '19: error still names the required variable' 'requires token variable GH_TOKEN_EXAMPLE_OWNER'
+run_cli set example-owner "$fake_secret"
+expect_status '20: shorthand with token value as the variable name fails' 1
 
 printf '== token-value secrecy ==\n'
 
