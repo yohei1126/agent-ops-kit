@@ -11,7 +11,7 @@ ff="$repo_root/scripts/fireworks-flex.sh"
 
 pass=0
 fail=0
-work="$(mktemp -d)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/test_fireworks_flex.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 fake_bin="$work/bin"
 mkdir -p "$fake_bin"

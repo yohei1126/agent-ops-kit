@@ -13,7 +13,7 @@ launcher="$repo_root/scripts/agent-launch.sh"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_agent_launch.XXXXXX")"
 trap 'rm -rf "$work_tmp"' EXIT
 
 test_home="$work_tmp/home"

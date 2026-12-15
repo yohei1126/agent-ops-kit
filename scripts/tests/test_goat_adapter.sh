@@ -11,7 +11,7 @@ launcher="$repo_root/scripts/agent-launch.sh"
 
 pass=0
 fail=0
-work_tmp="$(cd "$(mktemp -d)" && pwd -P)"
+work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test_goat_adapter.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
 ok() {

@@ -106,6 +106,10 @@ Operators who:
   `workflow_call` workflow for Rust repositories: default gates (rustfmt, clippy,
   type check, unsafe scan, tests), opt-in proptest, Miri, and mutation testing,
   and the fail-closed verdict job.
+- [`docs/python-verification.md`](docs/python-verification.md) covers the reusable
+  `workflow_call` workflow for Python repositories: default gates (ruff format and
+  lint, strict mypy, pytest), opt-in Hypothesis and mutmut mutation testing, and
+  the fail-closed verdict job.
 - [`docs/go-verification.md`](docs/go-verification.md) covers the reusable
   `workflow_call` workflow for Go repositories: default gates (gofmt, go vet,
   strict golangci-lint, race-checked tests), opt-in fuzzing, rapid property

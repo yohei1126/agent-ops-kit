@@ -10,7 +10,7 @@ fixture_server="$fixture_dir/server.py"
 
 pass=0
 fail=0
-work_tmp="$(mktemp -d)"
+work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_rate_limit_check.XXXXXX")"
 port_file="$work_tmp/port"
 record_file="$work_tmp/records"
 server_log="$work_tmp/server.log"
