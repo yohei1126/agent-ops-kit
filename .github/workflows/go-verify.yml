@@ -1,0 +1,366 @@
+# Reusable deterministic verification workflow for Go consumer repositories.
+#
+# It is callable only through workflow_call, so this public repository never
+# runs it on a consumer's code by itself. A consumer adds a thin workflow that
+# calls this file pinned to a full commit SHA. Default gates are gofmt, go vet,
+# strict golangci-lint, and go test -race ./.... Native fuzzing, rapid property
+# tests, and gremlins mutation testing are opt-in inputs.
+#
+# Every step runs scripts/go-verify.sh, checked out from the same commit as
+# this workflow, so a maintainer runs the same commands locally. The final
+# verdict job fails closed: it fails unless every enabled job succeeded.
+# Inputs reach shell code only through env vars, never through interpolation.
+name: Go verify
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Directory that holds the Go module.
+        type: string
+        default: "."
+      go-version:
+        description: Exact Go version for every job, without a leading go or v.
+        type: string
+        default: "1.27.5"
+      lint-version:
+        description: golangci-lint version, installed with go install, without the leading v.
+        type: string
+        default: "2.15.0"
+      lint-timeout:
+        description: golangci-lint analysis timeout.
+        type: string
+        default: 5m
+      fuzz:
+        description: Run every discovered native Go fuzz target. Fails when none exists.
+        type: boolean
+        default: false
+      fuzz-time:
+        description: go test -fuzztime for each fuzz target.
+        type: string
+        default: 30s
+      rapid:
+        description: Run rapid property tests. Fails when no go.mod lists pgregory.net/rapid.
+        type: boolean
+        default: false
+      rapid-checks:
+        description: RAPID_CHECKS for the rapid job.
+        type: string
+        default: "256"
+      mutants:
+        description: Run gremlins mutation testing with strict thresholds.
+        type: boolean
+        default: false
+      mutants-version:
+        description: gremlins version, installed with go install, without the leading v.
+        type: string
+        default: "0.8.0"
+      mutants-workers:
+        description: Parallel gremlins workers.
+        type: string
+        default: "2"
+      mutants-efficacy:
+        description: Test-efficacy percent required of the mutation run.
+        type: string
+        default: "100"
+      mutants-coverage:
+        description: Mutant-coverage percent required of the mutation run.
+        type: string
+        default: "100"
+      mutants-in-diff:
+        description: On pull requests, mutate only the code the pull request changed.
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  static:
+    name: go static checks
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      TOOLCHAIN: go${{ inputs.go-version }}
+      LINT_VERSION: ${{ inputs.lint-version }}
+      LINT_TIMEOUT: ${{ inputs.lint-timeout }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. job.workflow_repository and job.workflow_sha resolve to the
+        # reusable workflow's own repository and commit, so the script always
+        # matches the pinned workflow.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install Go
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          check-latest: false
+          cache: false
+
+      - name: Verify the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Install golangci-lint
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage install-lint --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN" --lint-version "$LINT_VERSION"
+
+      - name: Add installed Go tools to PATH
+        run: |
+          bin_dir="$(go env GOBIN)"
+          if [ -z "$bin_dir" ]; then bin_dir="$(go env GOPATH)/bin"; fi
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Run static stages
+        # Every stage runs even after one fails, so a single run reports all of them.
+        run: |
+          set -uo pipefail
+          rc=0
+          for stage in fmt vet lint; do
+            bash .agent-ops-kit/scripts/go-verify.sh --stage "$stage" --dir "$WORKING_DIRECTORY" \
+              --toolchain "$TOOLCHAIN" --lint-timeout "$LINT_TIMEOUT" || rc=1
+          done
+          exit "$rc"
+
+  test:
+    name: go test -race
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      TOOLCHAIN: go${{ inputs.go-version }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install Go
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          check-latest: false
+          cache: false
+
+      - name: Verify the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Run race-checked tests
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage test --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+  fuzz:
+    name: go fuzz
+    if: ${{ inputs.fuzz }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      TOOLCHAIN: go${{ inputs.go-version }}
+      FUZZ_TIME: ${{ inputs.fuzz-time }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install Go
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          check-latest: false
+          cache: false
+
+      - name: Verify the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Run fuzz targets
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage fuzz --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN" --fuzz-time "$FUZZ_TIME"
+
+  rapid:
+    name: rapid property tests
+    if: ${{ inputs.rapid }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      TOOLCHAIN: go${{ inputs.go-version }}
+      RAPID_CHECKS_INPUT: ${{ inputs.rapid-checks }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install Go
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          check-latest: false
+          cache: false
+
+      - name: Verify the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Run rapid property tests
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage rapid --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN" --rapid-checks "$RAPID_CHECKS_INPUT"
+
+  mutants:
+    name: gremlins mutation tests
+    if: ${{ inputs.mutants }}
+    runs-on: ubuntu-latest
+    env:
+      WORKING_DIRECTORY: ${{ inputs.working-directory }}
+      TOOLCHAIN: go${{ inputs.go-version }}
+      MUTANTS_VERSION: ${{ inputs.mutants-version }}
+      MUTANTS_WORKERS: ${{ inputs.mutants-workers }}
+      MUTANTS_EFFICACY: ${{ inputs.mutants-efficacy }}
+      MUTANTS_COVERAGE: ${{ inputs.mutants-coverage }}
+      MUTANTS_IN_DIFF: ${{ inputs.mutants-in-diff }}
+      EVENT_NAME: ${{ github.event_name }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - name: Checkout caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          # Full history lets gremlins compare with the pull request base.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Install Go
+        # v7.1.0. The repository requires a full commit SHA.
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ inputs.go-version }}
+          check-latest: false
+          cache: false
+
+      - name: Verify the toolchain
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage setup --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN"
+
+      - name: Install gremlins
+        run: |
+          bash .agent-ops-kit/scripts/go-verify.sh --stage install-mutants --dir "$WORKING_DIRECTORY" \
+            --toolchain "$TOOLCHAIN" --mutants-version "$MUTANTS_VERSION"
+
+      - name: Add installed Go tools to PATH
+        run: |
+          bin_dir="$(go env GOBIN)"
+          if [ -z "$bin_dir" ]; then bin_dir="$(go env GOPATH)/bin"; fi
+          printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
+
+      - name: Run mutation tests
+        run: |
+          set -euo pipefail
+          args=(--dir "$WORKING_DIRECTORY" --toolchain "$TOOLCHAIN" \
+            --mutants-workers "$MUTANTS_WORKERS" \
+            --mutants-efficacy "$MUTANTS_EFFICACY" \
+            --mutants-coverage "$MUTANTS_COVERAGE")
+          # On a pull request, mutate only the changed code. Gremlins resolves
+          # the base commit inside the caller's full checkout.
+          if [ "$MUTANTS_IN_DIFF" = "true" ] && [ "$EVENT_NAME" = "pull_request" ]; then
+            args+=(--mutants-diff "$BASE_SHA")
+          fi
+          bash .agent-ops-kit/scripts/go-verify.sh --stage mutants "${args[@]}"
+
+  verdict:
+    name: go verification
+    # Fails closed. A skipped, cancelled, or failed enabled job fails this job,
+    # so a consumer can require this one job name in branch protection.
+    if: ${{ always() }}
+    needs:
+      - static
+      - test
+      - fuzz
+      - rapid
+      - mutants
+    runs-on: ubuntu-latest
+    env:
+      ENABLE_FUZZ: ${{ inputs.fuzz }}
+      ENABLE_RAPID: ${{ inputs.rapid }}
+      ENABLE_MUTANTS: ${{ inputs.mutants }}
+      RESULT_STATIC: ${{ needs.static.result }}
+      RESULT_TEST: ${{ needs.test.result }}
+      RESULT_FUZZ: ${{ needs.fuzz.result }}
+      RESULT_RAPID: ${{ needs.rapid.result }}
+      RESULT_MUTANTS: ${{ needs.mutants.result }}
+    steps:
+      - name: Checkout this kit at the workflow commit
+        # v5.1.0. See the static job for why the ref is the workflow commit.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: ${{ job.workflow_repository }}
+          ref: ${{ job.workflow_sha }}
+          path: .agent-ops-kit
+          persist-credentials: false
+
+      - name: Combine job results
+        run: bash .agent-ops-kit/scripts/go-verify.sh --stage verdict

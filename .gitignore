@@ -8,3 +8,4 @@ scripts/tests/fixtures/rust-verify/*/Cargo.lock
 .pytest_cache/
 .hypothesis/
 .mutmut-cache
+*.test
