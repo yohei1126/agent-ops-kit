@@ -98,9 +98,11 @@ config, not kit policy.
   Flex router; `--model` or `FIREWORKS_MODEL` overrides it). The documented
   Flex routers are `accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex`,
   `accounts/fireworks/routers/glm-5p3-flex`, and
-  `accounts/fireworks/routers/glm-5p3-flash-flex`. The GLM 5.3 routers reject
-  `reasoning_effort` `none`, which is the launcher default, so callers pass
-  `--reasoning-effort low` (or another non-none value) when they select one.
+  `accounts/fireworks/routers/glm-5p3-flash-flex`. The GLM 5.3 routers are
+  thinking-only and reject `reasoning_effort` `none`. The launcher keeps a
+  short list of such models: for a listed model it sends `low` when the
+  effort is left at the default, an explicit `--reasoning-effort` still wins,
+  and an explicit `none` is refused as a usage error before any call.
 - `--service-tier spot` or `FIREWORKS_SERVICE_TIER=spot` requests the Spot
   tier by adding `service_tier: "spot"` to the chat request while keeping the
   selected model id. The default tier is `default`, which sends no

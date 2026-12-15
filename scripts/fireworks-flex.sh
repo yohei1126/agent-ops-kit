@@ -36,9 +36,10 @@ Options (env in brackets):
                          Also supports the Flex routers
                          accounts/fireworks/routers/glm-5p3-flex and
                          accounts/fireworks/routers/glm-5p3-flash-flex.
-                         These GLM 5.3 routers reject reasoning_effort none,
-                         so pass --reasoning-effort low (or another non-none
-                         value) with them.
+                         These GLM 5.3 routers are thinking-only and reject
+                         reasoning_effort none, so with them the default
+                         effort becomes low, and an explicit
+                         --reasoning-effort none is a usage error.
   --service-tier V       default (no service_tier key) or spot
                          [FIREWORKS_SERVICE_TIER, default default]. Spot sends
                          service_tier:"spot" and retries HTTP 429 or 503 at
@@ -81,6 +82,13 @@ model="${FIREWORKS_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1017-fl
 service_tier="${FIREWORKS_SERVICE_TIER:-default}"
 max_tokens=8192
 effort="none"
+effort_explicit=0
+# Thinking-only models that reject reasoning_effort none. For these, the
+# default effort becomes low; an explicit none is refused before any call.
+thinking_only_models="
+accounts/fireworks/routers/glm-5p3-flex
+accounts/fireworks/routers/glm-5p3-flash-flex
+"
 allow_length_with_content=0
 dry=0
 parse_err=""
@@ -100,7 +108,7 @@ while [ "$#" -gt 0 ]; do
         --model) model="$2" ;;
         --service-tier) service_tier="$2" ;;
         --max-tokens) max_tokens="$2" ;;
-        --reasoning-effort) effort="$2" ;;
+        --reasoning-effort) effort="$2"; effort_explicit=1 ;;
       esac
       shift 2 ;;
     *) parse_err="${parse_err:-unknown option: $1}"; shift ;;
@@ -140,6 +148,20 @@ case "$effort" in
     effort_json="$effort"
     ;;
 esac
+thinking_only=0
+while IFS= read -r m; do
+  if [ -n "$m" ] && [ "$m" = "$model" ]; then thinking_only=1; fi
+done <<EOF_THINKING_ONLY
+$thinking_only_models
+EOF_THINKING_ONLY
+if [ "$thinking_only" = 1 ]; then
+  if [ "$effort_explicit" = 0 ]; then
+    effort="low"
+    effort_json='"low"'
+  elif [ "$effort" = none ]; then
+    die "$model is thinking-only and rejects --reasoning-effort none; use low, medium, high or a positive integer" 2
+  fi
+fi
 case "$service_tier" in
   default | spot) ;;
   *) die "--service-tier must be default or spot" 2 ;;

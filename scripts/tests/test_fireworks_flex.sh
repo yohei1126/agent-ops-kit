@@ -226,6 +226,34 @@ for glm_model in accounts/fireworks/routers/glm-5p3-flex accounts/fireworks/rout
   [ "$rc" = 1 ] && [ ! -e "$out" ]; check "$glm_model still fails closed on a length-truncated answer" "$?"
 done
 
+printf '== thinking-only glm 5.3 flex effort ==\n'
+for glm_model in accounts/fireworks/routers/glm-5p3-flex accounts/fireworks/routers/glm-5p3-flash-flex; do
+  body "$ok_body"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low"' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model with the default effort sends low" "$?"
+  FIREWORKS_MODEL="$glm_model" run --prompt-file "$work/prompt.txt" --out "$out"
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low"' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model from FIREWORKS_MODEL with the default effort sends low" "$?"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --dry-run
+  case "$so" in *"reasoning_effort=low"*) ok "$glm_model dry run reports low" ;; *) bad "$glm_model dry run reports low" "$so" ;; esac
+
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --reasoning-effort medium
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="medium"' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model keeps an explicit medium" "$?"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --reasoning-effort 512
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort==512' "$MOCK_DIR/request.json" >/dev/null; check "$glm_model keeps an explicit integer effort" "$?"
+
+  printf 'stale\n' > "$work/stale-none.md"
+  run --prompt-file "$work/prompt.txt" --out "$work/stale-none.md" --model "$glm_model" --reasoning-effort none
+  [ "$rc" = 2 ] && [ "$(calls)" = 0 ] && [ ! -e "$work/stale-none.md" ]; check "$glm_model with an explicit none is a usage error, sends nothing and removes stale output" "$?"
+  case "$se" in *"thinking-only"*"none"*) ok "$glm_model explicit none names the cause" ;; *) bad "$glm_model explicit none names the cause" "$se" ;; esac
+done
+body "$ok_body"
+run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex
+jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "a model not on the thinking-only list keeps the default none" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex --reasoning-effort none
+[ "$rc" = 0 ] && jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "an explicit none is accepted for a model not on the thinking-only list" "$?"
+run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/glm-5p3-flex-spot
+jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "matching is exact: a similar unlisted id keeps the default none" "$?"
+
 printf '== success output ==\n'
 body "$ok_body"
 run --prompt-file "$work/prompt.txt" --out "$out"
