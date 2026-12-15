@@ -45,7 +45,7 @@ These always run.
 | --- | --- | --- |
 | `format` | `ruff format --check .` | Any file is not ruff-formatted |
 | `lint` | `ruff check .` | Any lint rule in the project's ruff config fires |
-| `typecheck` | `mypy --strict .` | Any type error, with `--strict` unless `mypy-strict` is `false` |
+| `typecheck` | `mypy --strict <mypy-target>` (default `.`) | Any type error, with `--strict` unless `mypy-strict` is `false` |
 | `test` | `pytest` | Any test fails, or pytest finds no tests |
 
 The static stages (`format`, `lint`, `typecheck`) run in one job and each runs
@@ -68,7 +68,7 @@ Each is off by default.
 
 | Input | What runs | Notes |
 | --- | --- | --- |
-| `hypothesis` | `pytest --hypothesis-seed=<hypothesis-seed>` (default seed 0) | Installs hypothesis. Fails when no `pyproject.toml`, `requirements*.txt`, `setup.cfg`, `setup.py`, `tox.ini`, or `Pipfile` lists `hypothesis`, so a switch that does nothing cannot pass. A fixed seed makes a failure reproducible |
+| `hypothesis` | `pytest --hypothesis-seed=<hypothesis-seed>` (default seed 0) | Runs the whole suite again with a fixed seed. Installs hypothesis. Fails when no `pyproject.toml`, `requirements*.txt`, `setup.cfg`, `setup.py`, `tox.ini`, or `Pipfile` lists `hypothesis`, so a switch that does nothing cannot pass. A fixed seed makes a failure reproducible |
 | `mutants` | `mutmut run`, then `mutmut results` | Installs `mutants-version` (default `2.5.1`). A non-zero `mutmut run`, or any survived, timed out, or suspicious mutant in the results, fails. mutmut 2 needs a `tests` or `test` folder |
 
 `mutants-paths` sets `--paths-to-mutate` (comma separated). When it is empty, mutmut
@@ -88,8 +88,9 @@ uses the project's own `[tool.mutmut]` or `setup.cfg` settings.
 | `mutants`, `mutants-version`, `mutants-paths` | `false`, `2.5.1`, empty | See above |
 
 Inputs reach shell code only through environment variables. The script also
-checks each value against a narrow character set and exits with status 2 on a
-bad one before it runs a command.
+checks each option value against a narrow character set, except `--dir`, which
+must be an existing directory, and exits with status 2 on a bad one before it
+runs a command.
 
 ## Fail-closed behavior
 
