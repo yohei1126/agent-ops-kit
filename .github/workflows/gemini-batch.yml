@@ -29,7 +29,8 @@ jobs:
           done
 
       - name: Run shellcheck
-        run: shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh \
+        run: >-
+          shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh
           scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh
 
       - name: Run batch runner tests
