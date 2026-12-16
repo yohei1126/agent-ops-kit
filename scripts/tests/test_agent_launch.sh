@@ -14,6 +14,9 @@ launcher="$repo_root/scripts/agent-launch.sh"
 pass=0
 fail=0
 work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/test_agent_launch.XXXXXX")"
+# Physical path: the launcher prints paths resolved by pwd -P, and macOS TMPDIR
+# ends in a slash, which would leave a doubled slash in $work_tmp.
+work_tmp="$(cd "$work_tmp" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
 
 test_home="$work_tmp/home"
