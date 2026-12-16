@@ -16,6 +16,8 @@ pass=0
 fail=0
 work_tmp="$(cd "$(mktemp -d "${TMPDIR:-/tmp}/test_commandcode_wrapper.XXXXXX")" && pwd -P)"
 trap 'rm -rf "$work_tmp"' EXIT
+# No test reads the real consumer config.
+export AGENT_OPS_KIT_CONFIG="$work_tmp/no-such-config.json"
 
 ok() {
   pass=$((pass + 1))
@@ -71,6 +73,9 @@ if [ "\${1:-}" = "--no-auto-update" ] && [ "\${2:-}" = "status" ]; then
   exit 0
 fi
 if [ "\${1:-}" = "-p" ]; then
+  if [ -f "$ctl/write-path" ]; then
+    printf 'edited\n' >>"\$(cat "$ctl/write-path")"
+  fi
   if [ -f "$ctl/run-out" ]; then
     cat "$ctl/run-out"
   fi
@@ -614,6 +619,285 @@ done
 run_bounded 15 env PATH="$nojq_bin" GOAT_CMD="$stub" EVENT_STREAM_EMIT=1 \
   "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$result"
 expect_status "10: missing jq with emit=1 preserves exit 127" 127
+
+printf '== free models on public repositories ==\n'
+free_model="example/free-model:free"
+free_cfg="$work_tmp/free-agents.json"
+jq -n --arg m "$free_model" '{schema_version: 1,
+  agents: {
+    goat: {adapter: "goat", display: "d", provider: "p", who_can_launch: "bot", provisioned: true, free_models: [$m]},
+    other: {adapter: "stub", display: "d", provider: "p", who_can_launch: "bot", provisioned: true, free_models: ["example/other-adapter:free"]}},
+  lanes: {lane: {entries: [{agent: "goat", model: "x", model_name: "X"}]}}}' >"$free_cfg"
+empty_cfg="$work_tmp/empty-free-agents.json"
+jq 'del(.agents.goat.free_models)' "$free_cfg" >"$empty_cfg"
+
+# A stub gh that answers only from control files and logs every call.
+ghbin="$work_tmp/gh-bin"
+ghlog="$ctl/gh-calls"
+mkdir -p "$ghbin" "$ctl/gh-vis"
+cat >"$ghbin/gh" <<SH
+#!/bin/sh
+printf '%s key=%s\n' "\$*" "\${COMMAND_CODE_API_KEY:-unset}" >>"$ghlog"
+f="$ctl/gh-vis/\$(printf '%s' "\$3" | tr '/' '_')"
+if [ -f "\$f" ]; then
+  cat "\$f"
+  exit 0
+fi
+exit 1
+SH
+chmod +x "$ghbin/gh"
+set_vis() {
+  printf '%s\n' "$2" >"$ctl/gh-vis/$1"
+}
+# last_run_model_id: the model of the most recent model run.
+last_run_model_id() {
+  if [ -f "$invlog" ]; then
+    awk 'BEGIN { FS = sprintf("%c", 31) }
+      $2 == "-p" {
+        for (i = 2; i < NF; i++)
+          if ($i == "--model") { m = $(i + 1); break }
+      }
+      END { print m }' "$invlog"
+  fi
+}
+gh_call_count() {
+  if [ -f "$ghlog" ]; then
+    awk 'END { print NR }' "$ghlog"
+  else
+    printf '0\n'
+  fi
+}
+
+make_wt() {
+  mk_name="$1"
+  mk_url="$2"
+  mk_repo="$work_tmp/$mk_name-main"
+  mkdir -p "$mk_repo/docs"
+  git -C "$mk_repo" init -q -b main 2>/dev/null || {
+    git -C "$mk_repo" init -q
+    git -C "$mk_repo" symbolic-ref HEAD refs/heads/main
+  }
+  printf 'one\ntwo\nthree\n' >"$mk_repo/docs/a.md"
+  git -C "$mk_repo" add .
+  git_c -C "$mk_repo" commit -q -m init
+  if [ -n "$mk_url" ]; then
+    git -C "$mk_repo" remote add origin "$mk_url"
+    git -C "$mk_repo" update-ref refs/remotes/origin/main HEAD
+    git -C "$mk_repo" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+  fi
+  git -C "$mk_repo" worktree add -q -b feat/topic "$work_tmp/$mk_name-wt"
+}
+
+free_run() {
+  fr_mode="$1"
+  shift
+  run_bounded 60 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$free_cfg" \
+    GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+    "$wrapper" --mode "$fr_mode" --model "$free_model" -- "$@"
+}
+
+# expect_refused <label> <expected-text>: the last run exited 2 with the
+# text and started nothing: no status call, no model run.
+expect_refused() {
+  expect_status "$1: exits 2" 2
+  expect_text "$1: says why" "$err" "$2"
+  expect_eq "$1: starts nothing" "$refuse_before" "$(invocation_count)"
+}
+
+set_vis example-org_public-repo PUBLIC
+{
+  jq -cn --arg m "$free_model" '{type: "event", event: {type: "model_request_start", model: $m}}'
+  jq -cn --arg m "$free_model" '{type: "event", event: {type: "model_request_end", model: $m}}'
+  jq -cn --rawfile t "$review_text" '{type: "result", finalText: $t}'
+} >"$ctl/run-out"
+pub_url="https://github.com/example-org/public-repo.git"
+
+make_wt pub-review "$pub_url"
+before_runs="$(run_invocation_count)"
+before_gh="$(gh_call_count)"
+free_run review "$work_tmp/pub-review-wt" "$brief" "$work_tmp/pub-review.md"
+expect_status "11: the free model runs in review mode on a public repository" 0
+expect_eq "11: the model run used the free model" "$free_model" "$(last_run_model_id)"
+expect_eq "11: exactly one more model run" "$((before_runs + 1))" "$(run_invocation_count)"
+expect_eq "11: one visibility call" "$((before_gh + 1))" "$(gh_call_count)"
+expect_text "11: the visibility call names the repository" \
+  "$(tail -n 1 "$ghlog")" "repo view example-org/public-repo --json visibility"
+expect_no_text "11: gh never sees the API key" "$(cat "$ghlog")" "key=$secret"
+
+make_wt pub-write "$pub_url"
+printf 'docs/a.md\n' >"$ctl/write-path"
+free_run write "$work_tmp/pub-write-wt" "$brief" docs
+rm -f "$ctl/write-path"
+expect_status "11: the free model runs in write mode on a public repository" 0
+write_argv="$(grep -F -- "--model$us$free_model$us" "$invlog" | tail -n 1)"
+case "$write_argv" in
+  *"$us--yolo"*) ok "11: write mode passes --yolo so headless edits work" ;;
+  *) bad "11: write mode passes --yolo so headless edits work" "argv: $write_argv" ;;
+esac
+expect_no_text "11: write mode never uses --permission-mode" "$write_argv" "--permission-mode"
+expect_no_text "11: write mode never uses --accept-edits" "$write_argv" "--accept-edits"
+yolo_runs="$(awk 'BEGIN { FS = sprintf("%c", 31) }
+  $2 == "-p" { for (i = 2; i <= NF; i++) if ($i == "--yolo") { n++; break } }
+  END { print n + 0 }' "$invlog")"
+expect_eq "11: only the write run passed --yolo" "1" "$yolo_runs"
+
+make_wt pub-patch "git@github.com:example-org/public-repo.git"
+{
+  jq -cn --arg m "$free_model" '{type: "event", event: {type: "model_request_start", model: $m}}'
+  jq -cn --arg m "$free_model" '{type: "event", event: {type: "model_request_end", model: $m}}'
+  jq -cn --arg t '```diff
+diff --git a/docs/a.md b/docs/a.md
+--- a/docs/a.md
++++ b/docs/a.md
+@@ -1,3 +1,3 @@
+ one
+-two
++TWO
+ three
+```
+' '{type: "result", finalText: $t}'
+} >"$ctl/run-out"
+before_runs="$(run_invocation_count)"
+free_run patch "$work_tmp/pub-patch-wt" "$brief"
+expect_status "11: the free model runs in patch mode on a public repository (ssh remote)" 0
+expect_eq "11: the patch run started" "$((before_runs + 1))" "$(run_invocation_count)"
+expect_eq "11: the patch run used the free model" "$free_model" "$(last_run_model_id)"
+
+printf '== free models: refusals ==\n'
+make_wt priv "https://github.com/example-org/private-repo.git"
+set_vis example-org_private-repo PRIVATE
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/priv-wt" "$brief" "$work_tmp/priv.md"
+expect_refused "12: a private repository" "not confirmed public"
+
+make_wt internal "https://github.com/example-org/internal-repo.git"
+set_vis example-org_internal-repo INTERNAL
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/internal-wt" "$brief" "$work_tmp/internal.md"
+expect_refused "12: an internal repository" "not confirmed public"
+
+make_wt garbled "https://github.com/example-org/garbled-repo.git"
+set_vis example-org_garbled-repo "public maybe"
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/garbled-wt" "$brief" "$work_tmp/garbled.md"
+expect_refused "12: an unparsable visibility answer" "not confirmed public"
+
+make_wt lower "https://github.com/example-org/lower-repo.git"
+set_vis example-org_lower-repo public
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/lower-wt" "$brief" "$work_tmp/lower.md"
+expect_refused "12: only the exact PUBLIC answer counts" "not confirmed public"
+
+make_wt unknown "https://github.com/example-org/unknown-repo.git"
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/unknown-wt" "$brief" "$work_tmp/unknown.md"
+expect_refused "12: a failed visibility lookup" "not confirmed public"
+
+make_wt noremote ""
+before_gh="$(gh_call_count)"
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/noremote-wt" "$brief" "$work_tmp/noremote.md"
+expect_refused "12: a worktree with no remote" "not confirmed public"
+expect_eq "12: no remote means no lookup" "$before_gh" "$(gh_call_count)"
+
+make_wt otherhost "https://git.example.invalid/example-org/public-repo.git"
+before_gh="$(gh_call_count)"
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/otherhost-wt" "$brief" "$work_tmp/otherhost.md"
+expect_refused "12: a remote that is not on the public host" "not confirmed public"
+expect_eq "12: a foreign host means no lookup" "$before_gh" "$(gh_call_count)"
+
+make_wt tworemotes "$pub_url"
+git -C "$work_tmp/tworemotes-main" remote add backup "https://github.com/example-org/private-repo.git"
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/tworemotes-wt" "$brief" "$work_tmp/tworemotes.md"
+expect_refused "12: one private remote among public ones" "not confirmed public"
+
+make_wt pushurl "$pub_url"
+git -C "$work_tmp/pushurl-main" remote set-url --push origin "https://github.com/example-org/private-repo.git"
+refuse_before="$(invocation_count)"
+free_run review "$work_tmp/pushurl-wt" "$brief" "$work_tmp/pushurl.md"
+expect_refused "12: a private push url" "not confirmed public"
+
+refuse_before="$(invocation_count)"
+run_bounded 15 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$free_cfg" GOAT_CMD="$stub" \
+  "$wrapper" --mode review --model "$free_model" -- "$work_tmp/nonexistent-wt" "$brief" "$work_tmp/x.md"
+expect_refused "12: a worktree path that does not exist" "not confirmed public"
+
+refuse_before="$(invocation_count)"
+run_bounded 15 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$free_cfg" GOAT_CMD="$stub" \
+  "$wrapper" --mode review --model "$free_model"
+expect_refused "12: no worktree argument" "not confirmed public"
+
+# Without gh on PATH the visibility is unknown, so the model is refused.
+nogh_bin="$work_tmp/nogh-bin"
+mkdir -p "$nogh_bin"
+for tool in bash dirname jq git env mktemp rm cat tr readlink; do
+  if tool_path="$(command -v "$tool" 2>/dev/null)"; then
+    ln -sf "$tool_path" "$nogh_bin/$tool"
+  fi
+done
+refuse_before="$(invocation_count)"
+run_bounded 15 env PATH="$nogh_bin" AGENT_OPS_KIT_CONFIG="$free_cfg" GOAT_CMD="$stub" \
+  "$wrapper" --mode review --model "$free_model" -- "$work_tmp/pub-review-wt" "$brief" "$work_tmp/nogh.md"
+expect_refused "12: gh is not installed" "not confirmed public"
+
+printf '== free models: the model list comes from config ==\n'
+set_vis example-org_public-repo PUBLIC
+for cfg_case in missing empty other; do
+  case "$cfg_case" in
+    missing) cfg_path="$work_tmp/absent-config.json" ;;
+    empty) cfg_path="$empty_cfg" ;;
+    other) cfg_path="$free_cfg" ;;
+  esac
+  model_try="$free_model"
+  if [ "$cfg_case" = other ]; then
+    model_try="example/other-adapter:free"
+  fi
+  before_gh="$(gh_call_count)"
+  refuse_before="$(invocation_count)"
+  run_bounded 15 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$cfg_path" GOAT_CMD="$stub" \
+    "$wrapper" --mode review --model "$model_try" -- "$work_tmp/pub-review-wt" "$brief" "$work_tmp/cfg.md"
+  expect_refused "13: $cfg_case config" "model id is not pinned: $model_try"
+  expect_eq "13: $cfg_case config makes no lookup" "$before_gh" "$(gh_call_count)"
+done
+
+broken_cfg="$work_tmp/broken-agents.json"
+printf '{ not json\n' >"$broken_cfg"
+refuse_before="$(invocation_count)"
+run_bounded 15 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$broken_cfg" GOAT_CMD="$stub" \
+  "$wrapper" --mode review --model "$free_model" -- "$work_tmp/pub-review-wt" "$brief" "$work_tmp/cfg.md"
+expect_refused "13: an invalid config" "model id is not pinned: $free_model"
+
+refuse_before="$(invocation_count)"
+run_bounded 15 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$free_cfg" GOAT_CMD="$stub" \
+  "$wrapper" --mode review --model "Example/Free-Model:free" -- "$work_tmp/pub-review-wt" "$brief" "$work_tmp/cfg.md"
+expect_refused "13: the id match is exact and case sensitive" "model id is not pinned"
+
+refuse_before="$(invocation_count)"
+run_bounded 15 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$free_cfg" GOAT_CMD="$stub" \
+  "$wrapper" --mode review --model "example/unlisted-model:free" -- "$work_tmp/pub-review-wt" "$brief" "$work_tmp/cfg.md"
+expect_refused "13: an unpinned id stays refused on a public repository" "model id is not pinned: example/unlisted-model:free"
+
+# A pinned model never reads the config or asks for visibility.
+before_gh="$(gh_call_count)"
+{
+  jq -cn --arg m "$pinned" '{type: "event", event: {type: "model_request_start", model: $m}}'
+  jq -cn --arg m "$pinned" '{type: "event", event: {type: "model_request_end", model: $m}}'
+  jq -cn --rawfile t "$review_text" '{type: "result", finalText: $t}'
+} >"$ctl/run-out"
+run_bounded 60 env PATH="$ghbin:$PATH" AGENT_OPS_KIT_CONFIG="$work_tmp/absent-config.json" \
+  GOAT_CMD="$stub" COMMAND_CODE_API_KEY="$secret" \
+  "$wrapper" --mode review --model "$pinned" -- "$wt" "$brief" "$work_tmp/pinned-nocfg.md"
+expect_status "13: a pinned model runs with no config" 0
+expect_eq "13: a pinned model asks no visibility" "$before_gh" "$(gh_call_count)"
+
+# The kit holds no free model id: it comes from consumer config only.
+if grep -rqi 'crux\|stealth' "$wrapper" "$repo_root/scripts/lib/agent-config.sh" "$repo_root/templates/agent-config.example.json"; then
+  bad "13: no free model id in kit defaults" "found in the wrapper, the config lib, or the example"
+else
+  ok "13: no free model id in kit defaults"
+fi
 
 printf 'commandcode wrapper tests: %s passed, %s failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
