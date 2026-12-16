@@ -23,18 +23,23 @@ jobs:
 
       - name: Check shell syntax
         run: |
-          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh; do
+          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh \
+            scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh; do
             bash -n "$f"
           done
 
       - name: Run shellcheck
-        run: shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh
+        run: shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh \
+          scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh
 
       - name: Run batch runner tests
         run: bash scripts/tests/test_gemini_batch.sh
 
       - name: Run batch slot tests
         run: bash scripts/tests/test_gemini_batch_slot.sh
+
+      - name: Run Decisions API ambiguous-case tests
+        run: bash scripts/tests/test_gemini_decisions_ambiguous.sh
 
   macos:
     name: gemini-batch-macos
@@ -46,7 +51,8 @@ jobs:
 
       - name: Check shell syntax with bash 3.2
         run: |
-          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh; do
+          for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh \
+            scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh; do
             /bin/bash -n "$f"
           done
 
@@ -55,3 +61,6 @@ jobs:
 
       - name: Run batch slot tests with bash 3.2
         run: /bin/bash scripts/tests/test_gemini_batch_slot.sh
+
+      - name: Run Decisions API ambiguous-case tests with bash 3.2
+        run: /bin/bash scripts/tests/test_gemini_decisions_ambiguous.sh

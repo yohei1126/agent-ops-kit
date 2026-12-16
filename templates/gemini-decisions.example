@@ -1,0 +1,15 @@
+# Consumer settings for scripts/gemini-decisions-ambiguous.sh (#205).
+# Copy this file out of the kit checkout, fill in your own values, and point
+# GEMINI_DECISIONS_CONFIG_FILE at the copy. Kit ships empty values: without a
+# readable file that sets confidence_threshold, an ambiguous case asks the
+# maintainer and nothing is sent.
+#
+# One KEY=VALUE per line.
+#   confidence_threshold             number from 0 to 1; below it the maintainer is asked
+#   paid_input_price_microusd_per_m  optional; paid-tier input price, microUSD per 1M input tokens
+#   month_cap_microusd               optional; monthly provider cap for the projected cost
+#   calls_per_month                  optional; expected calls per month for the projected cost
+confidence_threshold=
+paid_input_price_microusd_per_m=
+month_cap_microusd=
+calls_per_month=
