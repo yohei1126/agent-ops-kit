@@ -395,6 +395,31 @@ expect_err "12: error names the field" "who_can_launch must be maintainer or bot
 load "$(make_config bad-agent '.lanes.lane.entries[0].agent = "missing"')"
 expect_err "12: undefined agent error is explicit" "is not a defined agent"
 
+printf '== free_models ==\n'
+load "$(make_config free-ok '.agents.a.free_models = ["vendor/model-a:free", "vendor/model-b"]')"
+expect_status "13: a free_models list loads" 0
+out="$(agent_config_adapter_free_models stub | tr '\n' ' ')"
+expect_eq "13: the adapter's free models are listed" "$out" "vendor/model-a:free vendor/model-b "
+out="$(agent_config_adapter_free_models other-adapter)"
+expect_eq "13: another adapter has none" "$out" ""
+load "$(make_config free-empty '.agents.a.free_models = []')"
+expect_status "13: an empty free_models list loads" 0
+out="$(agent_config_adapter_free_models stub)"
+expect_eq "13: an empty list prints nothing" "$out" ""
+load "$(make_config free-absent '.')"
+out="$(agent_config_adapter_free_models stub)"
+expect_eq "13: an absent field prints nothing" "$out" ""
+load "$(make_config free-string '.agents.a.free_models = "vendor/model-a"')"
+expect_status "13: free_models as a string exits 3" 3
+expect_err "13: error names free_models" "free_models must be an array"
+load "$(make_config free-bad-id '.agents.a.free_models = ["vendor/model a"]')"
+expect_status "13: an id with a space exits 3" 3
+expect_err "13: error names the bad id" "free_models entries must be model ids"
+load "$(make_config free-empty-id '.agents.a.free_models = [""]')"
+expect_status "13: an empty id exits 3" 3
+load "$(make_config free-number '.agents.a.free_models = [1]')"
+expect_status "13: a non-string id exits 3" 3
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
   exit 1

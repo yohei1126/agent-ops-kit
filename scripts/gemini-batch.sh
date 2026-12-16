@@ -860,6 +860,48 @@ cmd_scan() {
   log "queued $nq new pull request(s)"
 }
 
+# Optional diff scope on a queued check item (state/items/<key>.json):
+#   "commit": "<sha>"            the diff of that one commit (against its parent)
+#   "range":  "<base>..<head>"   the diff from <base> to <head>
+# <sha> is 7 to 40 hex digits. With neither field the whole PR diff is used, as
+# before. A malformed value, both fields, or a commit that the PR's repository
+# does not have fails the item; it never falls back to the whole PR diff. The
+# scoped diff goes through the same scans as the whole PR diff.
+SHA_RE='^[0-9a-fA-F]{7,40}$'
+is_sha() { printf '%s' "$1" | LC_ALL=C grep -Eq "$SHA_RE"; }
+repo_has_commit() { # REPO SHA: 0 when the repository resolves SHA to a commit
+  local got
+  got="$(gh api "repos/$1/commits/$2" 2>/dev/null | jq -r '.sha // empty' 2>/dev/null)" || return 1
+  got="$(printf '%s' "$got" | tr '[:upper:]' '[:lower:]')"
+  printf '%s' "$got" | LC_ALL=C grep -Eq '^[0-9a-f]{7,40}$' || return 1
+  case "$got" in "$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"*) return 0 ;; esac
+  return 1
+}
+# item_scope FILE: sets SCOPE (pr, commit, range or invalid) and SCOPE_A/SCOPE_B.
+item_scope() {
+  local hc hr tc tr_
+  SCOPE="pr"; SCOPE_A=""; SCOPE_B=""
+  hc="$(jq -r 'if has("commit") and .commit != null then 1 else 0 end' "$1" 2>/dev/null)" || { SCOPE=invalid; return 0; }
+  hr="$(jq -r 'if has("range") and .range != null then 1 else 0 end' "$1" 2>/dev/null)" || { SCOPE=invalid; return 0; }
+  if [ "$hc" = 1 ] && [ "$hr" = 1 ]; then SCOPE=invalid; return 0; fi
+  if [ "$hc" = 1 ]; then
+    tc="$(jq -r '.commit | type' "$1")"
+    [ "$tc" = string ] || { SCOPE=invalid; return 0; }
+    SCOPE_A="$(jq -r '.commit' "$1")"
+    is_sha "$SCOPE_A" || { SCOPE=invalid; return 0; }
+    SCOPE=commit
+  elif [ "$hr" = 1 ]; then
+    tr_="$(jq -r '.range | type' "$1")"
+    [ "$tr_" = string ] || { SCOPE=invalid; return 0; }
+    SCOPE_A="$(jq -r '.range' "$1")"
+    case "$SCOPE_A" in *..*) ;; *) SCOPE=invalid; return 0 ;; esac
+    SCOPE_B="${SCOPE_A#*..}"; SCOPE_A="${SCOPE_A%%..*}"
+    if ! is_sha "$SCOPE_A" || ! is_sha "$SCOPE_B"; then SCOPE=invalid; return 0; fi
+    SCOPE=range
+  fi
+  return 0
+}
+
 queued_items() { local f; for f in "$state"/items/*.json; do [ -e "$f" ] && [ "$(jq -r .status "$f")" = queued ] && printf '%s\n' "$f"; done; return 0; }
 
 cmd_submit() {
@@ -891,7 +933,21 @@ cmd_submit() {
       continue
     fi
     diffp="$tmpd/diff.$n.txt"
-    gh pr diff "$pr" -R "$repo" > "$diffp" 2>/dev/null || { log "diff failed for $repo#$pr" >&2; continue; }
+    item_scope "$f"
+    case "$SCOPE" in
+      invalid)
+        jset "$f" '.status="failed"|.reason="invalid commit or range"'; continue ;;
+      commit)
+        repo_has_commit "$repo" "$SCOPE_A" || { jset "$f" '.status="failed"|.reason="commit not found in the PR repository"'; continue; }
+        gh api "repos/$repo/commits/$SCOPE_A" -H 'Accept: application/vnd.github.diff' > "$diffp" 2>/dev/null || { log "commit diff failed for $repo#$pr" >&2; continue; } ;;
+      range)
+        if ! repo_has_commit "$repo" "$SCOPE_A" || ! repo_has_commit "$repo" "$SCOPE_B"; then
+          jset "$f" '.status="failed"|.reason="commit not found in the PR repository"'; continue
+        fi
+        gh api "repos/$repo/compare/$SCOPE_A...$SCOPE_B" -H 'Accept: application/vnd.github.diff' > "$diffp" 2>/dev/null || { log "range diff failed for $repo#$pr" >&2; continue; } ;;
+      *)
+        gh pr diff "$pr" -R "$repo" > "$diffp" 2>/dev/null || { log "diff failed for $repo#$pr" >&2; continue; } ;;
+    esac
     est="$(est_tokens "$diffp")"
     if [ "$est" -gt 100000 ]; then jset "$f" '.status="failed"|.reason="diff too large for one request"'; continue; fi
     scan_file "$diffp" || { jset "$f" '.status="failed"|.reason="secret pattern in input"'; continue; }

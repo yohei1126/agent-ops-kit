@@ -40,6 +40,7 @@ box with an API key from the environment (its default). For a run that uses a
 workstation login instead, the launcher
 [`scripts/commandcode-wrapper.sh`](commandcode-wrapper.sh) checks the login
 and starts the adapter with it; see `scripts/commandcode-wrapper.sh --help`.
+A free model that the config lists runs only on a repository confirmed public.
 
 ## Start agy from a maintainer-applied label
 

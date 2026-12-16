@@ -27,7 +27,8 @@ agent_config_validation_program='
 def nonempty: (type == "string") and (length > 0);
 # \A and \z are absolute anchors; `$` would also accept a trailing newline.
 def token: (type == "string") and (test("\\A[a-z0-9-]+\\z"));
-def known_agent_fields: ["adapter", "display", "provider", "who_can_launch", "provisioned", "overages", "_comment"];
+def known_agent_fields: ["adapter", "display", "provider", "who_can_launch", "provisioned", "overages", "free_models", "_comment"];
+def model_id: (type == "string") and (test("\\A[A-Za-z0-9][A-Za-z0-9._:/-]*\\z"));
 def known_entry_fields: ["agent", "model", "model_name", "mode", "_comment"];
 . as $root |
 if (type != "object") then
@@ -56,6 +57,11 @@ else
              "agents.\($name).overages must be never (paid overages are not allowed)" else empty end),
           (if ($a | has("_comment")) and (($a._comment | type) != "string") then
              "agents.\($name)._comment must be a string" else empty end),
+          (if ($a | has("free_models")) and (($a.free_models | type) != "array") then
+             "agents.\($name).free_models must be an array"
+           elif ($a | has("free_models")) and ([$a.free_models[] | select(model_id | not)] | length) > 0 then
+             "agents.\($name).free_models entries must be model ids"
+           else empty end),
           (if ([$a | keys[] | select(. as $k | known_agent_fields | index($k) | not)] | length) > 0 then
              "agents.\($name) has an unknown field" else empty end)
         end)
@@ -169,6 +175,16 @@ agent_config_lanes() {
 
 agent_config_agents() {
   jq -r '.agents | keys_unsorted[]' "$agent_config_loaded_file"
+}
+
+# agent_config_adapter_free_models <adapter>
+# Prints, one per line, the free model ids that the config lists on any agent
+# that uses this adapter (empty when none). The kit ships no default list:
+# which free models are allowed is consumer configuration.
+agent_config_adapter_free_models() {
+  jq -r --arg adapter "$1" \
+    '.agents | to_entries[] | select(.value.adapter == $adapter) | (.value.free_models // [])[]' \
+    "$agent_config_loaded_file"
 }
 
 agent_config_lane_exists() {
