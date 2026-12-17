@@ -39,6 +39,11 @@ Read the pull request and list risks by severity.
 - Do not change secrets or credentials.
 - Work in a separate worktree.
 
+## Recommended lane
+
+Lane: coding-lane-a
+Chooser: decision-model
+
 ## Where to write the result
 
 <!--

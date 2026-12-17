@@ -23,6 +23,10 @@ the same file always gives the same rows.
 
 1. In the Issue, put a `Lane: <lane-id>` line in the section headed
    "Recommended lane". Text after the first `;` on that line is ignored.
+   Put a chooser line in the same section, exactly `Chooser: machine-gate`
+   or `Chooser: decision-model`. The key is read without regard to letter
+   case, the value must match exactly, and leading whitespace and one list
+   marker are allowed.
 2. Record the actual lane in one of two ways. A launcher that emits v1 events
    with `lane` and `pr` (or `issue`) needs nothing more. Otherwise put one
    `Lane: <lane-id>` line in the pull request body; the last such line wins.
@@ -61,9 +65,15 @@ scripts/lane-tally.sh tally --input merged.ndjson \
 ```
 
 Each row is `repo`, `pr`, `recommended`, `actual`, `result`, `verdict`,
-separated by tabs. A summary block follows with the counts and the match rate
-(`match` divided by `match` plus `mismatch`). `--format summary` prints only
-the summary, which is the part a periodic lessons report needs.
+`chooser`, separated by tabs. The last column is `machine-gate` or
+`decision-model` when the Issue's chooser line has exactly that value; it is
+`missing` when there is no Issue, no section, no chooser line, an empty value,
+or any other value. A summary block follows with the counts and the match rate
+(`match` divided by `match` plus `mismatch`). After the mismatch list, one
+`chooser <name> <count> match <m> mismatch <n> match-rate <rate>` line is
+printed for each of `machine-gate`, `decision-model`, and `missing`, always in
+that order. `--format summary` prints only the summary, which is the part a
+periodic lessons report needs.
 
 ## Limits
 

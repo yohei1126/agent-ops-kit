@@ -127,6 +127,13 @@ expect_err() {
   esac
 }
 
+expect_no_err() {
+  case "$err" in
+    *"$2"*) bad "$1" "stderr should not contain: $2" ;;
+    *) ok "$1" ;;
+  esac
+}
+
 expect_line() {
   if printf '%s\n' "$out" | grep -Fxq -- "$2"; then
     ok "$1"
@@ -323,6 +330,67 @@ expect_out "1c: filled dry run prints the Goal content" \
   "Summarize the change for the reviewer."
 expect_argv_calls "1c: filled dry run calls no gh command" 0
 
+printf '== recommended lane chooser validation ==\n'
+
+chooser_missing_file="$work_tmp/chooser-missing-section.md"
+chooser_no_line_file="$work_tmp/chooser-no-line.md"
+chooser_empty_file="$work_tmp/chooser-empty.md"
+chooser_invalid_file="$work_tmp/chooser-invalid.md"
+chooser_marked_file="$work_tmp/chooser-marked.md"
+
+awk '
+  $0 == "## Recommended lane" { skip = 1; next }
+  skip == 1 && $0 == "## Where to write the result" { skip = 0; print; next }
+  skip != 1 { print }
+' "$fixtures/filled.md" > "$chooser_missing_file"
+grep -v '^Chooser:' "$fixtures/filled.md" > "$chooser_no_line_file"
+sed 's/^Chooser: machine-gate$/Chooser:/' "$fixtures/filled.md" > "$chooser_empty_file"
+sed 's/^Chooser: machine-gate$/Chooser: other/' "$fixtures/filled.md" > "$chooser_invalid_file"
+sed 's/^Chooser: machine-gate$/  - cHoOsEr: machine-gate  /' "$fixtures/filled.md" > "$chooser_marked_file"
+
+expect_chooser_reject() {
+  local label="$1"
+  local kind="$2"
+  local file="$3"
+
+  run_check --agent agy --repo example-org/example-repo --title "Review change" \
+    --file "$file"
+  expect_status "$label: exits 2" 2
+  expect_err "$label: error names Chooser" "Chooser"
+  expect_err "$label: error names the $kind case" "$kind"
+  expect_err "$label: error shows machine-gate" "Chooser: machine-gate"
+  expect_err "$label: error shows decision-model" "Chooser: decision-model"
+  expect_argv_calls "$label: never calls gh" 0
+}
+
+expect_chooser_reject "chooser 1: missing Recommended lane section" missing "$chooser_missing_file"
+expect_chooser_reject "chooser 2: section without a Chooser line" missing "$chooser_no_line_file"
+expect_chooser_reject "chooser 3: empty Chooser value" empty "$chooser_empty_file"
+expect_chooser_reject "chooser 4: invalid Chooser value" invalid "$chooser_invalid_file"
+expect_no_err "chooser 4: the invalid value is not printed" "other"
+
+run_check --agent agy --repo example-org/example-repo --title "Review change" \
+  --file "$chooser_invalid_file" --goal "This override does not repair the file."
+expect_status "chooser 5: section flags do not bypass file chooser validation" 2
+expect_err "chooser 5: the file Chooser error is still printed" "invalid"
+expect_argv_calls "chooser 5: the override case never calls gh" 0
+
+run_check --agent agy --repo example-org/example-repo --file "$chooser_marked_file" --dry-run
+expect_status "chooser 6: list marker, whitespace, and key case are accepted" 0
+expect_out "chooser 6: the accepted Chooser line is rendered" "cHoOsEr: machine-gate"
+expect_argv_calls "chooser 6: the valid dry run calls no gh" 0
+
+chooser_fenced_file="$work_tmp/chooser-fenced.md"
+chooser_fenced_then_valid_file="$work_tmp/chooser-fenced-then-valid.md"
+awk '$0 == "Chooser: machine-gate" { print "```text"; print; print "```"; next } { print }' "$fixtures/filled.md" > "$chooser_fenced_file"
+awk '{ print } $0 == "## Recommended lane" { print ""; print "```"; print "Chooser: other"; print "```" }' "$fixtures/filled.md" > "$chooser_fenced_then_valid_file"
+
+expect_chooser_reject "chooser 7: a Chooser line only inside a fenced code block" missing "$chooser_fenced_file"
+
+run_check --agent agy --repo example-org/example-repo --file "$chooser_fenced_then_valid_file" --dry-run
+expect_status "chooser 8: a fenced example does not override the real Chooser line" 0
+expect_argv_calls "chooser 8: the fenced example case calls no gh" 0
+
 printf '== agent validation ==\n'
 
 run_check --repo example-org/example-repo --title "Review change" \
@@ -354,6 +422,7 @@ run_check --agent opencode --repo example-org/example-repo --file \
   "$fixtures/filled-opencode.md" --model example-model --dry-run
 expect_status "2f: --model keeps the file agent section matching" 0
 expect_out "2f: --model rewrites the Agent and model line" "opencode / example-model"
+expect_out "2f: a valid decision-model Chooser line is rendered" "Chooser: decision-model"
 expect_argv_calls "2f: --model dry run calls no gh command" 0
 
 printf '== dry run ==\n'
@@ -368,6 +437,8 @@ expect_out "3: dry run prints the Steps or review focus heading" "## Steps or re
 expect_out "3: dry run prints the Acceptance criteria and output format heading" \
   "## Acceptance criteria and output format"
 expect_out "3: dry run prints the Constraints heading" "## Constraints"
+expect_out "3: dry run prints the Recommended lane heading" "## Recommended lane"
+expect_out "3: dry run prints a valid machine-gate Chooser line" "Chooser: machine-gate"
 expect_out "3: dry run prints the Where to write the result heading" \
   "## Where to write the result"
 expect_out "3: dry run prints the Agent and model content" "agy / example-model"
@@ -556,6 +627,25 @@ expect_status "9: unknown flag exits 2" 2
 expect_err "9: unknown flag is named" "unknown argument: --bogus"
 expect_argv_calls "9: unknown flag never calls gh" 0
 
+recommended_flags='Lane: review-lane
+Chooser: machine-gate'
+run_check --agent goat --repo example-org/example-repo --dry-run \
+  --goal "Review the change." \
+  --context-links "Branch review-change." \
+  --scope "In: review. Out: no code changes." \
+  --steps "List risks by severity." \
+  --acceptance "Start with Model: <name/id> and add a VERDICT." \
+  --model example-model \
+  --recommended-lane "$recommended_flags" \
+  --result "/tmp/flags-result.md"
+expect_status "9: section flags assemble a dry-run body" 0
+expect_out "9: section flags print the Agent and model line" "goat / example-model"
+expect_out "9: section flags print the Constraints default" \
+  "Do not merge; the maintainer merges."
+expect_out "9: section flags print the Recommended lane Chooser" "Chooser: machine-gate"
+expect_out "9: section flags print the result path" "/tmp/flags-result.md"
+expect_argv_calls "9: section flags never call gh" 0
+
 run_check --agent goat --repo example-org/example-repo --dry-run \
   --goal "Review the change." \
   --context-links "Branch review-change." \
@@ -564,12 +654,27 @@ run_check --agent goat --repo example-org/example-repo --dry-run \
   --acceptance "Start with Model: <name/id> and add a VERDICT." \
   --model example-model \
   --result "/tmp/flags-result.md"
-expect_status "9: section flags assemble a dry-run body" 0
-expect_out "9: section flags print the Agent and model line" "goat / example-model"
-expect_out "9: section flags print the Constraints default" \
-  "Do not merge; the maintainer merges."
-expect_out "9: section flags print the result path" "/tmp/flags-result.md"
-expect_argv_calls "9: section flags never call gh" 0
+expect_status "9: missing --recommended-lane exits 2" 2
+expect_err "9: missing --recommended-lane names Chooser" "Chooser"
+expect_err "9: missing --recommended-lane shows machine-gate" "Chooser: machine-gate"
+expect_err "9: missing --recommended-lane shows decision-model" "Chooser: decision-model"
+expect_argv_calls "9: missing --recommended-lane never calls gh" 0
+
+run_check --agent goat --repo example-org/example-repo --dry-run \
+  --goal "Review the change." \
+  --context-links "Branch review-change." \
+  --scope "In: review. Out: no code changes." \
+  --steps "List risks by severity." \
+  --acceptance "Start with Model: <name/id> and add a VERDICT." \
+  --model example-model \
+  --recommended-lane "Lane: review-lane
+Chooser: other" \
+  --result "/tmp/flags-result.md"
+expect_status "9: invalid --recommended-lane exits 2" 2
+expect_err "9: invalid --recommended-lane names the invalid case" "invalid"
+expect_err "9: invalid --recommended-lane shows both valid values" "Chooser: decision-model"
+expect_no_err "9: invalid --recommended-lane does not print the value" "other"
+expect_argv_calls "9: invalid --recommended-lane never calls gh" 0
 
 has_task_label=1
 has_agent_label=1

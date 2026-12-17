@@ -51,7 +51,10 @@ Commands:
            printed, and --out is replaced only after every gh call succeeds.
 
   tally    Reads the collect file offline and prints one tab-separated row
-           per pull request: repo, pr, recommended, actual, result, verdict.
+           per pull request: repo, pr, recommended, actual, result, verdict,
+           chooser. chooser is machine-gate or decision-model when the
+           Recommended lane section of the Issue carries exactly that value
+           on a Chooser line, otherwise missing.
            recommended is read from the Issue section whose heading line
            starts with "Recommended lane" (any heading level, matched
            without regard to letter case): the text after the first "Lane:"
@@ -102,7 +105,9 @@ Summary block (after the rows in tsv format, alone in summary format):
   counts; match-rate (100 times match divided by match plus mismatch,
   rounded to a whole percent, or "n/a" when that sum is zero); then
   "mismatches:" and one
-  "  repo#pr recommended -> actual (result)" line per mismatch.
+  "  repo#pr recommended -> actual (result)" line per mismatch; then one
+  "chooser <name> <count> match <m> mismatch <n> match-rate <rate>" line
+  for each of machine-gate, decision-model, and missing.
 
 Exit codes:
   0  ok
@@ -537,28 +542,46 @@ def load_aliases:
           else .map[$cols[0]] = ($cols[1] | ascii_downcase) end
       end);
 
-# The recommended lane of an Issue body, as a lane id, "unmapped", or "none".
-def recommended($body; $aliases):
+# Lines of the first "Recommended lane" section of an Issue body.
+def recommended_lane_section($body):
   ($body | body_lines | visible_lines) as $lines
   | ([ $lines | to_entries[]
        | select(.value | heading_text | ascii_downcase | startswith("recommended lane"))
        | .key ] | .[0]) as $start
-  | if $start == null then "none"
+  | if $start == null then {found: false, lines: []}
     else
       ([ range($start + 1; $lines | length)
          | select($lines[.] | heading_text | length > 0) ] | .[0]) as $end
-      | ($lines[$start + 1 : ($end // ($lines | length))]) as $section
+      | {found: true, lines: $lines[$start + 1 : ($end // ($lines | length))]}
+    end;
+
+# The recommended lane of an Issue body, as a lane id, "unmapped", or "none".
+def recommended($body; $aliases):
+  (recommended_lane_section($body)) as $section_data
+  | if ($section_data.found | not) then "none"
+    else ($section_data.lines) as $section
       | ([ $section[]
-           | select(test("lane:"; "i"))
-           | capture("lane:(?<rest>.*)$"; "i")
-           | .rest | split(";")[0]
-           | gsub("^[ \\s]+"; "") | gsub("[ \\s]+$"; "")
-           | ascii_downcase ] | .[0]) as $text
+         | select(test("lane:"; "i"))
+         | capture("lane:(?<rest>.*)$"; "i")
+         | .rest | split(";")[0]
+         | gsub("^[ \\s]+"; "") | gsub("[ \\s]+$"; "")
+         | ascii_downcase ] | .[0]) as $text
       | if $text == null then "unmapped"
         elif $text | is_lane_id then $text
         elif $aliases[$text] != null then $aliases[$text]
         else "unmapped" end
     end;
+
+# The chooser of an Issue body. Only one exact value survives; every other
+# shape, including an empty or unknown value, is reported as missing.
+def chooser($body):
+  ([ recommended_lane_section($body).lines[]
+     | capture("^[ \\t]*(?:[-*+][ \\t]+)?chooser:(?<rest>.*)$"; "i")
+     | .rest
+     | gsub("^[ \\t]+"; "") | gsub("[ \\t]+$"; "")
+  ] | .[0]) as $value
+  | if $value == "machine-gate" or $value == "decision-model" then $value
+    else "missing" end;
 
 # The lane ids of the "Lane: <lane-id>" lines of a pull request body.
 def pr_body_lanes:
@@ -601,7 +624,16 @@ def tally_row($r; $events; $aliases):
      elif $recommended == $actual then "match"
      else "mismatch" end) as $verdict
   | {repo: $r.repo, pr: $r.pr, recommended: $recommended, actual: $actual,
-     result: $result, verdict: $verdict};
+     result: $result, verdict: $verdict, chooser: chooser($r.issue_body)};
+
+def chooser_summary($rows; $name):
+  ($rows | map(select(.chooser == $name)) | length) as $count
+  | ($rows | map(select(.chooser == $name and .verdict == "match")) | length) as $match
+  | ($rows | map(select(.chooser == $name and .verdict == "mismatch")) | length) as $mismatch
+  | (if ($match + $mismatch) == 0 then "n/a"
+     else "\((100 * $match / ($match + $mismatch)) | round)%"
+     end) as $rate
+  | "chooser \($name) \($count) match \($match) mismatch \($mismatch) match-rate \($rate)";
 
 reduce inputs as $line ({records: [], events: [], seen: {}, bad: null};
     if input_filename != $input_name then .events += [$line]
@@ -639,7 +671,7 @@ reduce inputs as $line ({records: [], events: [], seen: {}, bad: null};
            end) as $rate
         | (if $format == "tsv" then
              $rows[]
-             | [.repo, (.pr | tostring), .recommended, .actual, .result, .verdict]
+             | [.repo, (.pr | tostring), .recommended, .actual, .result, .verdict, .chooser]
                | join("\t")
            else empty end),
           "total \($rows | length)",
@@ -651,7 +683,10 @@ reduce inputs as $line ({records: [], events: [], seen: {}, bad: null};
           "match-rate \($rate)",
           "mismatches:",
           ($rows[] | select(.verdict == "mismatch")
-            | "  \(.repo)#\(.pr) \(.recommended) -> \(.actual) (\(.result))")
+            | "  \(.repo)#\(.pr) \(.recommended) -> \(.actual) (\(.result))"),
+          chooser_summary($rows; "machine-gate"),
+          chooser_summary($rows; "decision-model"),
+          chooser_summary($rows; "missing")
       end
   end'
 

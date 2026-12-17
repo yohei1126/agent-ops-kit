@@ -43,6 +43,11 @@ FILL_ME
 - Do not change secrets or credentials.
 - Work in a separate worktree.
 
+## Recommended lane
+
+Lane: FILL_ME
+Chooser: FILL_ME
+
 ## Where to write the result
 
 FILL_ME
