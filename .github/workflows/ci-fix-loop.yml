@@ -6,6 +6,10 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/ci-fix-loop.yml
+      - scripts/ci-fix-loop.sh
+      - scripts/tests/test_ci_fix_loop.sh
   pull_request:
     types:
       - opened
@@ -13,9 +17,17 @@ on:
       - synchronize
       - reopened
       - ready_for_review
+    paths:
+      - .github/workflows/ci-fix-loop.yml
+      - scripts/ci-fix-loop.sh
+      - scripts/tests/test_ci_fix_loop.sh
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   ci-fix-loop-tests:

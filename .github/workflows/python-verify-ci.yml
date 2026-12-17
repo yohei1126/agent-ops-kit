@@ -8,10 +8,28 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/python-verify-ci.yml
+      - .github/workflows/python-verify.yml
+      - scripts/python-verify.sh
+      - scripts/tests/fixtures/python-verify/**
+      - scripts/tests/test_python_verify.sh
+      - scripts/tests/test_python_verify_workflow.sh
   pull_request:
+    paths:
+      - .github/workflows/python-verify-ci.yml
+      - .github/workflows/python-verify.yml
+      - scripts/python-verify.sh
+      - scripts/tests/fixtures/python-verify/**
+      - scripts/tests/test_python_verify.sh
+      - scripts/tests/test_python_verify_workflow.sh
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scripts:

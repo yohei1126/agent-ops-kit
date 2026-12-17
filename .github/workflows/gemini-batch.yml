@@ -7,10 +7,40 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/gemini-batch.yml
+      - policy/**
+      - scripts/gemini-batch.sh
+      - scripts/gemini-decisions-*.sh
+      - scripts/lib/policy-eval.sh
+      - scripts/policy-eval.sh
+      - scripts/post-review-comment.sh
+      - scripts/tests/fixtures/gemini-decisions-lane/**
+      - scripts/tests/test_gemini_batch*.sh
+      - scripts/tests/test_gemini_decisions_*.sh
+      - scripts/tests/test_post_review_comment.sh
+      - templates/gemini-*
   pull_request:
+    paths:
+      - .github/workflows/gemini-batch.yml
+      - policy/**
+      - scripts/gemini-batch.sh
+      - scripts/gemini-decisions-*.sh
+      - scripts/lib/policy-eval.sh
+      - scripts/policy-eval.sh
+      - scripts/post-review-comment.sh
+      - scripts/tests/fixtures/gemini-decisions-lane/**
+      - scripts/tests/test_gemini_batch*.sh
+      - scripts/tests/test_gemini_decisions_*.sh
+      - scripts/tests/test_post_review_comment.sh
+      - templates/gemini-*
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux:

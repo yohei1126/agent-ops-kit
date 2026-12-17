@@ -7,10 +7,44 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/goat-adapter.yml
+      - policy/**
+      - scripts/agent-launch.sh
+      - scripts/agents/goat/**
+      - scripts/commandcode-wrapper.sh
+      - scripts/dev-loop-gate.sh
+      - scripts/event-record.sh
+      - scripts/lib/**
+      - scripts/tests/fixtures/goat-adapter/**
+      - scripts/tests/test_commandcode_wrapper.sh
+      - scripts/tests/test_goat_adapter.sh
+      - templates/agent-config.example.json
+      - templates/dev-loop/**
+      - templates/event-record.schema.json
   pull_request:
+    paths:
+      - .github/workflows/goat-adapter.yml
+      - policy/**
+      - scripts/agent-launch.sh
+      - scripts/agents/goat/**
+      - scripts/commandcode-wrapper.sh
+      - scripts/dev-loop-gate.sh
+      - scripts/event-record.sh
+      - scripts/lib/**
+      - scripts/tests/fixtures/goat-adapter/**
+      - scripts/tests/test_commandcode_wrapper.sh
+      - scripts/tests/test_goat_adapter.sh
+      - templates/agent-config.example.json
+      - templates/dev-loop/**
+      - templates/event-record.schema.json
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux:

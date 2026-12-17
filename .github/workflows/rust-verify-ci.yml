@@ -7,10 +7,30 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/rust-verify-ci.yml
+      - .github/workflows/rust-verify.yml
+      - scripts/lib/rust-unsafe-scan.sh
+      - scripts/rust-verify.sh
+      - scripts/tests/fixtures/rust-verify/**
+      - scripts/tests/test_rust_verify.sh
+      - scripts/tests/test_rust_verify_workflow.sh
   pull_request:
+    paths:
+      - .github/workflows/rust-verify-ci.yml
+      - .github/workflows/rust-verify.yml
+      - scripts/lib/rust-unsafe-scan.sh
+      - scripts/rust-verify.sh
+      - scripts/tests/fixtures/rust-verify/**
+      - scripts/tests/test_rust_verify.sh
+      - scripts/tests/test_rust_verify_workflow.sh
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scripts:
