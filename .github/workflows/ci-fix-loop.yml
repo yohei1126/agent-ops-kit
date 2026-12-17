@@ -1,0 +1,59 @@
+# Test the CI repair loop on Linux and on macOS /bin/bash 3.2. A separate
+# workflow keeps this small hook contract independent of the broader gate CI.
+name: CI fix loop
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - edited
+      - synchronize
+      - reopened
+      - ready_for_review
+
+permissions:
+  contents: read
+
+jobs:
+  ci-fix-loop-tests:
+    name: ci-fix-loop-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        run: bash -n scripts/ci-fix-loop.sh scripts/tests/test_ci_fix_loop.sh
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/ci-fix-loop.sh scripts/tests/test_ci_fix_loop.sh
+
+      - name: Run ci-fix-loop tests
+        run: bash scripts/tests/test_ci_fix_loop.sh
+
+  ci-fix-loop-tests-macos:
+    name: ci-fix-loop-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: /bin/bash -n scripts/ci-fix-loop.sh scripts/tests/test_ci_fix_loop.sh
+
+      - name: Install shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            brew install shellcheck
+          fi
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/ci-fix-loop.sh scripts/tests/test_ci_fix_loop.sh
+
+      - name: Run ci-fix-loop tests with bash 3.2
+        run: /bin/bash scripts/tests/test_ci_fix_loop.sh
