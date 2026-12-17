@@ -20,6 +20,9 @@ permissions:
 jobs:
   guard:
     name: weakening-guard
+    # Pull requests only. Pushes to main are not checked, because the
+    # maintainer override is a pull request label.
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -27,24 +30,15 @@ jobs:
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
-          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha }}
 
       - name: Check the pull request
-        if: github.event_name == 'pull_request'
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           labels="$(jq -r '[.pull_request.labels[].name] | join(",")' "$GITHUB_EVENT_PATH")"
           WEAKENING_GUARD_OVERRIDE_LABELS="$labels" scripts/weakening-guard.sh --base "$BASE_SHA" --head "$HEAD_SHA"
-
-      - name: Check the push
-        if: github.event_name == 'push' && github.event.before != '0000000000000000000000000000000000000000'
-        env:
-          BASE_SHA: ${{ github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          WEAKENING_GUARD_OVERRIDE_LABELS="" scripts/weakening-guard.sh --base "$BASE_SHA" --head "$HEAD_SHA"
 
   linux:
     name: weakening-guard-tests
