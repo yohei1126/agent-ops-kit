@@ -1,0 +1,85 @@
+# Fail pull requests that weaken verification unless the maintainer applies
+# the weakening-override label. Test the guard on Linux and on macOS bash 3.2.
+name: Weakening guard
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - labeled
+      - unlabeled
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    name: weakening-guard
+    # Pull requests only. Pushes to main are not checked, because the
+    # maintainer override is a pull request label.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: Check the pull request
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          labels="$(jq -r '[.pull_request.labels[].name] | join(",")' "$GITHUB_EVENT_PATH")"
+          WEAKENING_GUARD_OVERRIDE_LABELS="$labels" scripts/weakening-guard.sh --base "$BASE_SHA" --head "$HEAD_SHA"
+
+  linux:
+    name: weakening-guard-tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check shell syntax
+        run: bash -n scripts/weakening-guard.sh scripts/lib/forbidden-paths.sh scripts/agy-label-launch.sh scripts/tests/test_weakening_guard.sh
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/weakening-guard.sh scripts/lib/forbidden-paths.sh scripts/agy-label-launch.sh scripts/tests/test_weakening_guard.sh
+
+      - name: Run weakening-guard tests
+        run: bash scripts/tests/test_weakening_guard.sh
+
+  macos:
+    name: weakening-guard-tests-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+
+      - name: Check shell syntax with bash 3.2
+        run: /bin/bash -n scripts/weakening-guard.sh scripts/lib/forbidden-paths.sh scripts/agy-label-launch.sh scripts/tests/test_weakening_guard.sh
+
+      - name: Install shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            brew install shellcheck
+          fi
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/weakening-guard.sh scripts/lib/forbidden-paths.sh scripts/agy-label-launch.sh scripts/tests/test_weakening_guard.sh
+
+      - name: Run weakening-guard tests with bash 3.2
+        run: /bin/bash scripts/tests/test_weakening_guard.sh

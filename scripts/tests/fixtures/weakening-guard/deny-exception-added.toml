@@ -1,0 +1,9 @@
+[advisories]
+ignore = [
+  "RUSTSEC-0000-0001",
+]
+
+[licenses]
+exceptions = [
+  { allow = "Zlib", name = "example" },
+]

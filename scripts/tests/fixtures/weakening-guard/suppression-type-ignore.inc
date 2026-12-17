@@ -1,0 +1,1 @@
+value = bad()  # type: ignore

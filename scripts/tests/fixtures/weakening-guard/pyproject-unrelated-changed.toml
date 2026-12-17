@@ -1,0 +1,5 @@
+[project]
+name = "renamed-sample"
+
+[tool.ruff]
+line-length = 100

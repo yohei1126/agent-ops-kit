@@ -60,6 +60,7 @@ script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 settings_lib="$script_dir/lib/agy-settings-check.sh"
 launch_lib="$script_dir/lib/launch-run.sh"
 guard_lib="$script_dir/lib/agy-session-guard.sh"
+forbidden_paths_lib="$script_dir/lib/forbidden-paths.sh"
 
 usage() {
   cat >&2 <<'USAGE'
@@ -164,6 +165,9 @@ done
 # shellcheck source-path=SCRIPTDIR
 # shellcheck source=lib/agy-session-guard.sh
 . "$guard_lib"
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=lib/forbidden-paths.sh
+. "$forbidden_paths_lib"
 # Library messages name this launcher.
 # shellcheck disable=SC2034
 agy_settings_tag="agy-label-launch"
@@ -445,14 +449,13 @@ launch_issue() {
   fi
   wt_git add -A
   wt_git diff --cached --name-only -z --no-renames >"$scratch/staged.z"
-  tr '\0' '\n' <"$scratch/staged.z" >"$scratch/staged.txt"
   forbidden_re='(^|/)\.github(/|$)|(^|/)\.git(/|$)|(^|/)\.gitmodules$|(^|/)\.gitattributes$|(^|/)\.env|(^|/)\.agy-issue(/|$)|[Ss][Ee][Cc][Rr][Ee][Tt]|\.pem$|\.key$|\.p12$'
-  bad="$(grep -E -- "$forbidden_re" "$scratch/staged.txt" || true)"
+  bad="$(forbidden_paths_matching_ere "$scratch/staged.z" "$forbidden_re")"
   if [ -z "$bad" ] && [ -n "$forbidden_extra" ]; then
-    bad="$(grep -E -- "$forbidden_extra" "$scratch/staged.txt" || true)"
+    bad="$(forbidden_paths_matching_ere "$scratch/staged.z" "$forbidden_extra")"
   fi
   # A newline or other control character in a path could hide a match.
-  if [ -z "$bad" ] && [ "$(tr -d '\0' <"$scratch/staged.z" | tr -dc '[:cntrl:]' | wc -c | tr -d ' ')" != 0 ]; then
+  if [ -z "$bad" ] && forbidden_paths_have_control_chars "$scratch/staged.z"; then
     bad="a path with a control character"
   fi
   # A gitlink (nested repository) is never committed.
