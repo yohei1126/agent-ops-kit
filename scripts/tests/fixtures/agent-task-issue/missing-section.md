@@ -35,6 +35,11 @@ Read the pull request and list risks by severity.
 - Do not change secrets or credentials.
 - Work in a separate worktree.
 
+## Recommended lane
+
+Lane: coding-lane-a
+Chooser: machine-gate
+
 ## Where to write the result
 
 /tmp/agent-task-result.md

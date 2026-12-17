@@ -215,29 +215,32 @@ argv_count() {
 
 main_args=(--input "$records" --events "$events" --aliases "$aliases")
 
-expected_main="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match
-trow example-owner/example-repo 8 coding-lane-b none unknown no-actual
-trow example-owner/example-repo 9 unmapped docs-lane stopped unmapped
-trow example-owner/example-repo 10 none docs-lane unknown no-recommendation
-trow example-owner/example-repo 11 none none unknown no-recommendation
-trow example-owner/example-repo 12 docs-lane docs-lane unknown match
-trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch
-trow example-owner/example-repo 14 review-lane none unknown no-actual
-trow example-owner/example-repo 15 unmapped none unknown unmapped
+expected_main="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match machine-gate
+trow example-owner/example-repo 8 coding-lane-b none unknown no-actual decision-model
+trow example-owner/example-repo 9 unmapped docs-lane stopped unmapped missing
+trow example-owner/example-repo 10 none docs-lane unknown no-recommendation missing
+trow example-owner/example-repo 11 none none unknown no-recommendation missing
+trow example-owner/example-repo 12 docs-lane docs-lane unknown match machine-gate
+trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch decision-model
+trow example-owner/example-repo 14 review-lane none unknown no-actual missing
+trow example-owner/example-repo 15 unmapped none unknown unmapped decision-model
 printf '%s\n' 'total 9' 'match 2' 'mismatch 1' 'unmapped 2' \
   'no-recommendation 2' 'no-actual 2' 'match-rate 67%' 'mismatches:' \
-  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)')"
+  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)' \
+  'chooser machine-gate 2 match 2 mismatch 0 match-rate 100%' \
+  'chooser decision-model 3 match 0 mismatch 1 match-rate 0%' \
+  'chooser missing 4 match 0 mismatch 0 match-rate n/a')"
 
-row7="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match)"
-row8="$(trow example-owner/example-repo 8 coding-lane-b none unknown no-actual)"
-row8_no_alias="$(trow example-owner/example-repo 8 unmapped none unknown unmapped)"
-row9="$(trow example-owner/example-repo 9 unmapped docs-lane stopped unmapped)"
-row10="$(trow example-owner/example-repo 10 none docs-lane unknown no-recommendation)"
-row11="$(trow example-owner/example-repo 11 none none unknown no-recommendation)"
-row12="$(trow example-owner/example-repo 12 docs-lane docs-lane unknown match)"
-row13="$(trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch)"
-row14="$(trow example-owner/example-repo 14 review-lane none unknown no-actual)"
-row15="$(trow example-owner/example-repo 15 unmapped none unknown unmapped)"
+row7="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match machine-gate)"
+row8="$(trow example-owner/example-repo 8 coding-lane-b none unknown no-actual decision-model)"
+row8_no_alias="$(trow example-owner/example-repo 8 unmapped none unknown unmapped decision-model)"
+row9="$(trow example-owner/example-repo 9 unmapped docs-lane stopped unmapped missing)"
+row10="$(trow example-owner/example-repo 10 none docs-lane unknown no-recommendation missing)"
+row11="$(trow example-owner/example-repo 11 none none unknown no-recommendation missing)"
+row12="$(trow example-owner/example-repo 12 docs-lane docs-lane unknown match machine-gate)"
+row13="$(trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch decision-model)"
+row14="$(trow example-owner/example-repo 14 review-lane none unknown no-actual missing)"
+row15="$(trow example-owner/example-repo 15 unmapped none unknown unmapped decision-model)"
 
 printf '== help, commands, and xtrace ==\n'
 
@@ -288,6 +291,31 @@ expect_eq "26: a lane id longer than 64 characters is unmapped" "$(nth_line 9)" 
 expect_eq "27: a terminal event without an outcome gives an unknown result" "$(nth_line 2 | cut -f5)" "unknown"
 expect_eq "28: a terminal event with an unknown outcome word gives an unknown result" "$(nth_line 9 | cut -f5)" "unknown"
 
+printf '== chooser column and summary ==\n'
+
+expect_eq "chooser 1: a list marker is allowed around the Chooser line" \
+  "$(nth_line 1 | cut -f7)" "machine-gate"
+expect_eq "chooser 2: a decision-model Chooser line reaches the last column" \
+  "$(nth_line 2 | cut -f7)" "decision-model"
+expect_eq "chooser 3: an invalid chooser value is missing" \
+  "$(nth_line 3 | cut -f7)" "missing"
+expect_eq "chooser 4: no closing Issue is missing" \
+  "$(nth_line 4 | cut -f7)" "missing"
+expect_eq "chooser 5: no Recommended lane section is missing" \
+  "$(nth_line 5 | cut -f7)" "missing"
+expect_eq "chooser 6: a second machine-gate row keeps its chooser" \
+  "$(nth_line 6 | cut -f7)" "machine-gate"
+expect_eq "chooser 7: an empty Chooser line is missing" \
+  "$(nth_line 8 | cut -f7)" "missing"
+expect_eq "chooser 8: surrounding whitespace is allowed" \
+  "$(nth_line 9 | cut -f7)" "decision-model"
+expect_out "chooser 9: the machine-gate summary line is printed" \
+  "chooser machine-gate 2 match 2 mismatch 0 match-rate 100%"
+expect_out "chooser 10: the decision-model summary line is printed" \
+  "chooser decision-model 3 match 0 mismatch 1 match-rate 0%"
+expect_out "chooser 11: the missing summary line is printed" \
+  "chooser missing 4 match 0 mismatch 0 match-rate n/a"
+
 before_ck="$(cksum "$records" "$events" "$aliases")"
 run_tally /bin/bash "$tally" tally "${main_args[@]}"
 after_ck="$(cksum "$records" "$events" "$aliases")"
@@ -299,7 +327,10 @@ expect_eq "31: without the alias table the phrase is unmapped" "$(nth_line 2)" "
 
 expected_block="$(printf '%s\n' 'total 9' 'match 2' 'mismatch 1' 'unmapped 2' \
   'no-recommendation 2' 'no-actual 2' 'match-rate 67%' 'mismatches:' \
-  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)')"
+  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)' \
+  'chooser machine-gate 2 match 2 mismatch 0 match-rate 100%' \
+  'chooser decision-model 3 match 0 mismatch 1 match-rate 0%' \
+  'chooser missing 4 match 0 mismatch 0 match-rate n/a')"
 
 run_tally /bin/bash "$tally" tally "${main_args[@]}" --format summary
 expect_status "32: summary format exits 0" 0
@@ -318,12 +349,15 @@ expect_empty_out "37: bash -x prints no rows"
 printf '== ordering, determinism, and blank lines ==\n'
 
 order="$fixtures/order.ndjson"
-expected_order="$(trow example-owner/example-repo 2 none none unknown no-recommendation
-trow example-owner/example-repo 10 none none unknown no-recommendation
-trow example-owner/other-repo 1 none none unknown no-recommendation
-trow example-owner/other-repo 10 none none unknown no-recommendation
+expected_order="$(trow example-owner/example-repo 2 none none unknown no-recommendation missing
+trow example-owner/example-repo 10 none none unknown no-recommendation missing
+trow example-owner/other-repo 1 none none unknown no-recommendation missing
+trow example-owner/other-repo 10 none none unknown no-recommendation missing
 printf '%s\n' 'total 4' 'match 0' 'mismatch 0' 'unmapped 0' \
-  'no-recommendation 4' 'no-actual 0' 'match-rate n/a' 'mismatches:')"
+  'no-recommendation 4' 'no-actual 0' 'match-rate n/a' 'mismatches:' \
+  'chooser machine-gate 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser decision-model 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser missing 4 match 0 mismatch 0 match-rate n/a')"
 
 run_tally /bin/bash "$tally" tally --input "$order"
 first_run="$out"
@@ -368,31 +402,41 @@ printf '== summary math ==\n'
 
 two="$work_tmp/two.ndjson"
 sed -n '1p;7p' "$records" > "$two"
-expected_two="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match
-trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch
+expected_two="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match machine-gate
+trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch decision-model
 printf '%s\n' 'total 2' 'match 1' 'mismatch 1' 'unmapped 0' \
   'no-recommendation 0' 'no-actual 0' 'match-rate 50%' 'mismatches:' \
-  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)')"
+  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)' \
+  'chooser machine-gate 1 match 1 mismatch 0 match-rate 100%' \
+  'chooser decision-model 1 match 0 mismatch 1 match-rate 0%' \
+  'chooser missing 0 match 0 mismatch 0 match-rate n/a')"
 
 run_tally /bin/bash "$tally" tally --input "$two" --events "$events"
 expect_status "48: one match and one mismatch exit 0" 0
 expect_out_eq "49: one of two matches is 50 percent" "$expected_two"
 
 sed -n '1p' "$records" > "$work_tmp/one.ndjson"
-expected_one="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match
+expected_one="$(trow example-owner/example-repo 7 coding-lane-a coding-lane-a ok match machine-gate
 printf '%s\n' 'total 1' 'match 1' 'mismatch 0' 'unmapped 0' \
-  'no-recommendation 0' 'no-actual 0' 'match-rate 100%' 'mismatches:')"
+  'no-recommendation 0' 'no-actual 0' 'match-rate 100%' 'mismatches:' \
+  'chooser machine-gate 1 match 1 mismatch 0 match-rate 100%' \
+  'chooser decision-model 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser missing 0 match 0 mismatch 0 match-rate n/a')"
 
 run_tally /bin/bash "$tally" tally --input "$work_tmp/one.ndjson" --events "$events"
 expect_status "50: one match exits 0" 0
 expect_out_eq "51: one of one matches is 100 percent and lists no mismatch" "$expected_one"
-expect_eq "52: with no mismatch the mismatches heading is the last line" "$(last_line)" "mismatches:"
+expect_eq "52: with no mismatch the chooser summary follows the mismatches heading" \
+  "$(last_line)" "chooser missing 0 match 0 mismatch 0 match-rate n/a"
 
 sed -n '7p' "$records" > "$work_tmp/one-mismatch.ndjson"
-expected_zero="$(trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch
+expected_zero="$(trow example-owner/example-repo 13 docs-lane coding-lane-a failed mismatch decision-model
 printf '%s\n' 'total 1' 'match 0' 'mismatch 1' 'unmapped 0' \
   'no-recommendation 0' 'no-actual 0' 'match-rate 0%' 'mismatches:' \
-  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)')"
+  '  example-owner/example-repo#13 docs-lane -> coding-lane-a (failed)' \
+  'chooser machine-gate 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser decision-model 1 match 0 mismatch 1 match-rate 0%' \
+  'chooser missing 0 match 0 mismatch 0 match-rate n/a')"
 
 run_tally /bin/bash "$tally" tally --input "$work_tmp/one-mismatch.ndjson" --events "$events"
 expect_status "53: one mismatch exits 0" 0
@@ -403,7 +447,10 @@ run_tally /bin/bash "$tally" tally --input "$work_tmp/empty.ndjson"
 expect_status "55: an empty input exits 0" 0
 expect_out_eq "56: an empty input tallies to zero" "$(printf '%s\n' 'total 0' 'match 0' \
   'mismatch 0' 'unmapped 0' 'no-recommendation 0' 'no-actual 0' 'match-rate n/a' \
-  'mismatches:')"
+  'mismatches:' \
+  'chooser machine-gate 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser decision-model 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser missing 0 match 0 mismatch 0 match-rate n/a')"
 
 printf '== malformed input and aliases ==\n'
 
@@ -525,7 +572,7 @@ printf 'OLD CONTENT\n' > "$collect_out"
 
 expected_records="$(printf '%s\n' \
   '{"repo":"example-owner/example-repo","pr":9,"merged_at":"2026-02-02T10:00:00Z","pr_body":"","issue":null,"issue_body":""}' \
-  '{"repo":"example-owner/example-repo","pr":12,"merged_at":"2026-02-09T10:00:00Z","pr_body":"## Summary\n\nLane: coding-lane-a\n","issue":5,"issue_body":"## Recommended lane\n\nLane: coding-lane-a\n"}')"
+  '{"repo":"example-owner/example-repo","pr":12,"merged_at":"2026-02-09T10:00:00Z","pr_body":"## Summary\n\nLane: coding-lane-a\n","issue":5,"issue_body":"## Recommended lane\n\nLane: coding-lane-a\nChooser: machine-gate\n"}')"
 
 expected_argv="$(printf '%s\n' pr list --repo example-owner/example-repo --state merged \
   --search 'merged:>=2026-02-01 merged:<=2026-02-28' --limit 1000 \
@@ -657,10 +704,13 @@ run_collect --repo example-owner/example-repo --since 2026-02-01 --until 2026-02
   --out "$collect_out"
 expect_status "113: collect for the round trip exits 0" 0
 
-expected_round_trip="$(trow example-owner/example-repo 9 none none unknown no-recommendation
-trow example-owner/example-repo 12 coding-lane-a coding-lane-a unknown match
+expected_round_trip="$(trow example-owner/example-repo 9 none none unknown no-recommendation missing
+trow example-owner/example-repo 12 coding-lane-a coding-lane-a unknown match machine-gate
 printf '%s\n' 'total 2' 'match 1' 'mismatch 0' 'unmapped 0' \
-  'no-recommendation 1' 'no-actual 0' 'match-rate 100%' 'mismatches:')"
+  'no-recommendation 1' 'no-actual 0' 'match-rate 100%' 'mismatches:' \
+  'chooser machine-gate 1 match 1 mismatch 0 match-rate 100%' \
+  'chooser decision-model 0 match 0 mismatch 0 match-rate n/a' \
+  'chooser missing 1 match 0 mismatch 0 match-rate n/a')"
 
 run_tally /bin/bash "$tally" tally --input "$collect_out"
 expect_status "114: tally reads the collect output" 0

@@ -19,7 +19,8 @@ usage() {
 Usage: scripts/agent-task-issue.sh --agent NAME --repo OWNER/REPO --title TEXT --file PATH
        scripts/agent-task-issue.sh --agent NAME --title TEXT --goal TEXT --context-links TEXT
                                 --scope TEXT --steps TEXT --acceptance TEXT
-                                [--model TEXT] [--constraints TEXT] --result PATH
+                                --recommended-lane TEXT [--model TEXT]
+                                [--constraints TEXT] --result PATH
 
 Prepare a coding-agent task as a GitHub Issue. The issue is the single task
 spec before any allowed agent works on it. For agy, the maintainer runs the
@@ -39,6 +40,10 @@ Options:
                        using --file.
   --constraints TEXT   Constraints section when not using --file. Defaults to
                        the standard rules when omitted.
+  --recommended-lane TEXT
+                       Recommended lane section when not using --file. It must
+                       contain exactly "Chooser: machine-gate" or
+                       "Chooser: decision-model" on a Chooser line.
   --result PATH        Where to write the result section when not using --file.
   --title TEXT         Issue title. Required to create an issue. Optional with
                        --dry-run.
@@ -53,8 +58,10 @@ Options:
 
 The body must use these headings in order: Agent and model, Goal, Context
 links, Scope In-Out, Steps or review focus, Acceptance criteria and output
-format, Constraints, and Where to write the result. Every section must be
-filled and no FILL_ME marker may remain.
+format, Constraints, Recommended lane, and Where to write the result. Every
+section must be filled and no FILL_ME marker may remain. The Recommended lane
+section must carry a Chooser line whose value is exactly machine-gate or
+decision-model.
 
 Exit codes: 0 success, 1 invalid body or missing label, 2 usage error, missing
 gh, or a gh failure.
@@ -105,6 +112,8 @@ acceptance_arg=""
 have_acceptance=0
 constraints_arg=""
 have_constraints=0
+recommended_arg=""
+have_recommended=0
 result_arg=""
 have_result=0
 
@@ -211,6 +220,17 @@ while [ "$#" -gt 0 ]; do
     --constraints=*)
       constraints_arg="${1#--constraints=}"
       have_constraints=1
+      shift
+      ;;
+    --recommended-lane)
+      [ "$#" -ge 2 ] || usage_error "--recommended-lane needs text"
+      recommended_arg="$2"
+      have_recommended=1
+      shift 2
+      ;;
+    --recommended-lane=*)
+      recommended_arg="${1#--recommended-lane=}"
+      have_recommended=1
       shift
       ;;
     --result)
@@ -428,6 +448,59 @@ validate_result_section() {
   fi
 }
 
+# Report whether the first Chooser line is missing, empty, invalid, or valid.
+# Leading whitespace and one list marker are allowed; the key is read without
+# regard to letter case, while the value must match exactly.
+chooser_line_state() {
+  printf '%s\n' "$1" | awk '
+    {
+      raw = $0
+      sub(/\r$/, "", raw)
+      # A Chooser line inside a fenced code block is an example, not the chooser.
+      if (fence != "") {
+        probe = raw
+        sub(/^[ \t]+/, "", probe)
+        if (probe ~ ("^" fence fchar "*[ \t]*$")) fence = ""
+        next
+      }
+      if (raw ~ /^[ \t]{0,3}```/ || raw ~ /^[ \t]{0,3}~~~/) {
+        opener = raw
+        sub(/^[ \t]+/, "", opener)
+        fchar = substr(opener, 1, 1)
+        fence = ""
+        while (substr(opener, length(fence) + 1, 1) == fchar) fence = fence fchar
+        next
+      }
+      line = raw
+      sub(/^[ \t]+/, "", line)
+      sub(/^[-*+][ \t]+/, "", line)
+      if (line ~ /^[Cc][Hh][Oo][Oo][Ss][Ee][Rr]:/) {
+        found = 1
+        value = line
+        sub(/^[Cc][Hh][Oo][Oo][Ss][Ee][Rr]:/, "", value)
+        sub(/^[ \t]+/, "", value)
+        sub(/[ \t]+$/, "", value)
+        if (value == "") print "empty"
+        else if (value == "machine-gate" || value == "decision-model") print "valid"
+        else print "invalid"
+        exit
+      }
+    }
+    END { if (!found) print "missing" }'
+}
+
+validate_recommended_lane_section() {
+  local state
+
+  state="$(chooser_line_state "$1")"
+  if [ "$state" = valid ]; then
+    return 0
+  fi
+  printf '%s: Recommended lane section: %s "Chooser:" line; use exactly "Chooser: machine-gate" or "Chooser: decision-model"\n' \
+    "$script" "$state" >&2
+  exit 2
+}
+
 # Parse a filled template into f_* variables by the exact ## headings.
 parse_sections() {
   local path="$1"
@@ -440,6 +513,7 @@ parse_sections() {
   f_steps=""
   f_acceptance=""
   f_constraints=""
+  f_recommended=""
   f_result=""
 
   while IFS= read -r line || [ -n "$line" ]; do
@@ -451,6 +525,7 @@ parse_sections() {
       '## Steps or review focus') current=steps ;;
       '## Acceptance criteria and output format') current=acceptance ;;
       '## Constraints') current=constraints ;;
+      '## Recommended lane') current=recommended ;;
       '## Where to write the result') current=result ;;
       '## '*) current="" ;;
       *)
@@ -462,6 +537,7 @@ parse_sections() {
           steps) f_steps="$f_steps$line"$'\n' ;;
           acceptance) f_acceptance="$f_acceptance$line"$'\n' ;;
           constraints) f_constraints="$f_constraints$line"$'\n' ;;
+          recommended) f_recommended="$f_recommended$line"$'\n' ;;
           result) f_result="$f_result$line"$'\n' ;;
         esac
         ;;
@@ -476,6 +552,8 @@ scope=""
 steps=""
 acceptance=""
 constraints=""
+recommended=""
+file_recommended=""
 result=""
 
 if [ "$have_file" -eq 1 ]; then
@@ -498,6 +576,8 @@ if [ "$have_file" -eq 1 ]; then
   if [ "$have_steps" -eq 0 ]; then steps="$f_steps"; else steps="$steps_arg"; fi
   if [ "$have_acceptance" -eq 0 ]; then acceptance="$f_acceptance"; else acceptance="$acceptance_arg"; fi
   if [ "$have_constraints" -eq 0 ]; then constraints="$f_constraints"; else constraints="$constraints_arg"; fi
+  file_recommended="$f_recommended"
+  if [ "$have_recommended" -eq 0 ]; then recommended="$f_recommended"; else recommended="$recommended_arg"; fi
   if [ "$have_result" -eq 0 ]; then result="$f_result"; else result="$result_arg"; fi
 else
   if [ "$have_model" -eq 1 ]; then
@@ -520,6 +600,7 @@ else
 - Do not change secrets or credentials.
 - Work in a separate worktree.'
   fi
+  recommended="$recommended_arg"
   result="$result_arg"
 fi
 
@@ -530,6 +611,8 @@ scope="$(trim_text "$scope")"
 steps="$(trim_text "$steps")"
 acceptance="$(trim_text "$acceptance")"
 constraints="$(trim_text "$constraints")"
+recommended="$(trim_text "$recommended")"
+file_recommended="$(trim_text "$file_recommended")"
 result="$(trim_text "$result")"
 
 validate_section "Agent and model" "$agent_section"
@@ -540,6 +623,10 @@ validate_section "Steps or review focus" "$steps"
 validate_section "Acceptance criteria and output format" "$acceptance"
 validate_section "Constraints" "$constraints"
 validate_result_section "$result"
+if [ "$have_file" -eq 1 ]; then
+  validate_recommended_lane_section "$file_recommended"
+fi
+validate_recommended_lane_section "$recommended"
 
 # The section that will be written into the body must name the same agent as
 # --agent. With --model the section is already rewritten to "$agent / $model".
@@ -550,8 +637,8 @@ if [ "$section_agent" != "$agent" ]; then
   exit 1
 fi
 
-body="$(printf '## Agent and model\n\n%s\n\n## Goal\n\n%s\n\n## Context links\n\n%s\n\n## Scope In-Out\n\n%s\n\n## Steps or review focus\n\n%s\n\n## Acceptance criteria and output format\n\n%s\n\n## Constraints\n\n%s\n\n## Where to write the result\n\n%s\n' \
-  "$agent_section" "$goal" "$context" "$scope" "$steps" "$acceptance" "$constraints" "$result")"
+body="$(printf '## Agent and model\n\n%s\n\n## Goal\n\n%s\n\n## Context links\n\n%s\n\n## Scope In-Out\n\n%s\n\n## Steps or review focus\n\n%s\n\n## Acceptance criteria and output format\n\n%s\n\n## Constraints\n\n%s\n\n## Recommended lane\n\n%s\n\n## Where to write the result\n\n%s\n' \
+  "$agent_section" "$goal" "$context" "$scope" "$steps" "$acceptance" "$constraints" "$recommended" "$result")"
 
 if has_placeholder "$body"; then
   printf '%s: leftover placeholder in the rendered body\n' "$script" >&2
