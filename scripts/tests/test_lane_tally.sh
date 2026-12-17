@@ -571,12 +571,12 @@ collect_out="$work_tmp/collected.ndjson"
 printf 'OLD CONTENT\n' > "$collect_out"
 
 expected_records="$(printf '%s\n' \
-  '{"repo":"example-owner/example-repo","pr":9,"merged_at":"2026-02-02T10:00:00Z","pr_body":"","issue":null,"issue_body":""}' \
-  '{"repo":"example-owner/example-repo","pr":12,"merged_at":"2026-02-09T10:00:00Z","pr_body":"## Summary\n\nLane: coding-lane-a\n","issue":5,"issue_body":"## Recommended lane\n\nLane: coding-lane-a\nChooser: machine-gate\n"}')"
+  '{"repo":"example-owner/example-repo","pr":9,"merged_at":"2026-02-02T10:00:00Z","pr_body":"","issue":null,"issue_ref":"none","issue_body":""}' \
+  '{"repo":"example-owner/example-repo","pr":12,"merged_at":"2026-02-09T10:00:00Z","pr_body":"## Summary\n\nLane: coding-lane-a\n","issue":5,"issue_ref":"closing","issue_body":"## Recommended lane\n\nLane: coding-lane-a\nChooser: machine-gate\n"}')"
 
 expected_argv="$(printf '%s\n' pr list --repo example-owner/example-repo --state merged \
   --search 'merged:>=2026-02-01 merged:<=2026-02-28' --limit 1000 \
-  --json number,body,mergedAt,closingIssuesReferences \
+  --json number,title,body,mergedAt,closingIssuesReferences \
   issue view 5 --repo example-owner/example-repo --json number,body)"
 
 run_collect --repo example-owner/example-repo --since 2026-02-01 --until 2026-02-28 \
@@ -715,6 +715,73 @@ printf '%s\n' 'total 2' 'match 1' 'mismatch 0' 'unmapped 0' \
 run_tally /bin/bash "$tally" tally --input "$collect_out"
 expect_status "114: tally reads the collect output" 0
 expect_out_eq "115: the collected records tally to their expected rows" "$expected_round_trip"
+
+printf '== collect links title and body references ==\n'
+
+refs_out="$work_tmp/collected-refs.ndjson"
+LT_PR_LIST="$fixtures/pr-list-refs.json"
+run_collect --repo example-owner/example-repo --since 2026-02-01 --out "$refs_out"
+LT_PR_LIST=""
+expect_status "116: collect over the reference fixtures exits 0" 0
+expect_empty_err "116: collect over the reference fixtures prints nothing on stderr"
+
+# link_of PR: "ISSUE KIND" of one collected record, or "null none".
+link_of() {
+  jq -r --argjson pr "$1" 'select(.pr == $pr) | "\(.issue) \(.issue_ref)"' "$refs_out"
+}
+
+expect_link() {
+  expect_eq "$1" "$(link_of "$2")" "$3"
+}
+
+expect_link "117: body 'Part of #N' links with kind body" 101 "201 body"
+expect_link "118: body 'Implements #N' links with kind body" 102 "202 body"
+expect_link "119: body 'Refs #N' links with kind body" 103 "203 body"
+expect_link "120: title '(part of #N)' links with kind title" 104 "204 title"
+expect_link "121: title '(#N)' links with kind title" 105 "205 title"
+expect_link "122: a closing reference wins over a body reference" 106 "206 closing"
+expect_link "123: a body reference wins over a title reference" 107 "207 body"
+expect_link "124: several body references choose the lowest number" 108 "208 body"
+expect_link "125: several title references choose the lowest number" 109 "210 title"
+expect_link "126: owner/repo#N is not a link" 110 "null none"
+expect_link "127: a URL to another repository is not a link" 111 "null none"
+expect_link "128: an inline code span is not a link" 112 "null none"
+expect_link "129: a backtick-fenced code block is not a link" 113 "null none"
+expect_link "130: a quoted line is not a link" 114 "null none"
+expect_link "131: an HTML anchor to another repository is not a link" 115 "null none"
+expect_link "132: 'PR #N' and 'pull request #N' are not links" 116 "null none"
+expect_link "133: no reference gives issue null and kind none" 117 "null none"
+expect_link "134: a tilde-fenced code block is not a link" 118 "null none"
+expect_link "135: a double-backtick code span is not a link" 119 "null none"
+expect_link "136: an indented quoted line is not a link" 120 "null none"
+expect_link "137: a Markdown link to owner/repo#N is not a link" 121 "null none"
+expect_link "138: a closing reference in the gh repository shape links with kind closing" \
+  122 "205 closing"
+expect_link "139: a closing reference in another repository is not a link" 123 "null none"
+expect_link "140: title 'Refs #N' links with kind title" 124 "207 title"
+
+expect_eq "141: every collected record carries issue_ref" \
+  "$(jq -r 'select((.issue_ref | IN("closing", "body", "title", "none")) | not) | .pr' "$refs_out" | wc -l | tr -d ' ')" "0"
+expect_eq "142: the linked Issue body is read for a body reference" \
+  "$(jq -r 'select(.pr == 101) | .issue_body' "$refs_out")" "$(jq -r .body "$fixtures/issue-201.json")"
+
+run_tally /bin/bash "$tally" tally --input "$refs_out" --format summary
+expect_status "143: tally reads records linked by title and body" 0
+expect_out "144: body and title links give recommendations" "total 24"
+expect_no_out "145: linked records are not all no-recommendation" "no-recommendation 24"
+
+run_tally /bin/bash "$tally" tally --input "$refs_out"
+expect_status "146: tally rows keep their seven columns" 0
+expect_out "146: a body-linked pull request gets the recommended lane of its Issue" \
+  "$(trow example-owner/example-repo 101 refs-lane refs-lane unknown match machine-gate)"
+
+old_records="$work_tmp/old-records.ndjson"
+jq -c 'del(.issue_ref)' "$refs_out" > "$old_records"
+run_tally /bin/bash "$tally" tally --input "$refs_out"
+new_rows="$out"
+run_tally /bin/bash "$tally" tally --input "$old_records"
+expect_status "147: tally accepts older records without issue_ref" 0
+expect_out_eq "148: older records without issue_ref tally to the same rows" "$new_rows"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 if [ "$fail" -ne 0 ]; then
