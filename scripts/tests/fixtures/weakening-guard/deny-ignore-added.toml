@@ -1,0 +1,9 @@
+[advisories]
+ignore = [
+  "RUSTSEC-0000-0001",
+  "RUSTSEC-0000-0002",
+]
+
+[licenses]
+exceptions = [
+]
