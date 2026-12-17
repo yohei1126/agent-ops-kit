@@ -7,10 +7,28 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/go-verify-ci.yml
+      - .github/workflows/go-verify.yml
+      - scripts/go-verify.sh
+      - scripts/tests/fixtures/go-verify/**
+      - scripts/tests/test_go_verify.sh
+      - scripts/tests/test_go_verify_workflow.sh
   pull_request:
+    paths:
+      - .github/workflows/go-verify-ci.yml
+      - .github/workflows/go-verify.yml
+      - scripts/go-verify.sh
+      - scripts/tests/fixtures/go-verify/**
+      - scripts/tests/test_go_verify.sh
+      - scripts/tests/test_go_verify_workflow.sh
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scripts:

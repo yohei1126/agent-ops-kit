@@ -7,10 +7,46 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/review-gates.yml
+      - scripts/agent-launch.sh
+      - scripts/agy-label-launch.sh
+      - scripts/dev-loop-gate.sh
+      - scripts/lib/**
+      - scripts/post-review-comment.sh
+      - scripts/review-scope.sh
+      - scripts/tests/test_agy_label_launch.sh
+      - scripts/tests/test_checkable_pr.sh
+      - scripts/tests/test_model_check_fresh.sh
+      - scripts/tests/test_review_*.sh
+      - templates/agent-config.example.json
+      - templates/agent-config.verified-model-ids.txt
+      - templates/agy-issue-settings.json
+      - templates/agy-label-launcher/**
   pull_request:
+    paths:
+      - .github/workflows/review-gates.yml
+      - scripts/agent-launch.sh
+      - scripts/agy-label-launch.sh
+      - scripts/dev-loop-gate.sh
+      - scripts/lib/**
+      - scripts/post-review-comment.sh
+      - scripts/review-scope.sh
+      - scripts/tests/test_agy_label_launch.sh
+      - scripts/tests/test_checkable_pr.sh
+      - scripts/tests/test_model_check_fresh.sh
+      - scripts/tests/test_review_*.sh
+      - templates/agent-config.example.json
+      - templates/agent-config.verified-model-ids.txt
+      - templates/agy-issue-settings.json
+      - templates/agy-label-launcher/**
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   linux:

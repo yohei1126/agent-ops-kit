@@ -5,10 +5,22 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/workers-rate-limiter.yml
+      - .nvmrc
+      - templates/workers-do-rate-limiter/**
   pull_request:
+    paths:
+      - .github/workflows/workers-rate-limiter.yml
+      - .nvmrc
+      - templates/workers-do-rate-limiter/**
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 defaults:
   run:

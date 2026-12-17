@@ -8,10 +8,30 @@ on:
   push:
     branches:
       - main
+    paths:
+      - .github/workflows/ts-verify-ci.yml
+      - .github/workflows/ts-verify.yml
+      - .nvmrc
+      - scripts/tests/fixtures/ts-verify/**
+      - scripts/tests/test_ts_verify.sh
+      - scripts/tests/test_ts_verify_workflow.sh
+      - scripts/ts-verify.sh
   pull_request:
+    paths:
+      - .github/workflows/ts-verify-ci.yml
+      - .github/workflows/ts-verify.yml
+      - .nvmrc
+      - scripts/tests/fixtures/ts-verify/**
+      - scripts/tests/test_ts_verify.sh
+      - scripts/tests/test_ts_verify_workflow.sh
+      - scripts/ts-verify.sh
 
 permissions:
   contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   scripts:
