@@ -134,5 +134,22 @@ check "hardened diff succeeds" [ "$status" -eq 0 ]
 check "external diff cannot run" [ ! -e "$diff_marker" ]
 check "diff uses the built-in formatter" grep -q '^+next$' "$work_tmp/diff.out"
 
+worktree_git "$hook_repo" -c core.pager=cat diff >"$work_tmp/diff-options.out" 2>&1
+status=$?
+check "hardened diff succeeds after Git options" [ "$status" -eq 0 ]
+check "external diff cannot run after Git options" [ ! -e "$diff_marker" ]
+check "Git options preserve the built-in formatter" grep -q '^+next$' "$work_tmp/diff-options.out"
+
+worktree_git "$hook_repo" -C "$hook_repo" --no-pager diff >"$work_tmp/diff-separate-option.out" 2>&1
+status=$?
+check "hardened diff succeeds after separate option arguments" [ "$status" -eq 0 ]
+check "external diff cannot run after separate option arguments" [ ! -e "$diff_marker" ]
+check "separate option arguments preserve the built-in formatter" grep -q '^+next$' "$work_tmp/diff-separate-option.out"
+
+mkdir -p "$hook_repo/diff"
+worktree_git "$hook_repo" -c core.pager=diff -C diff --no-pager status --short >"$work_tmp/non-diff-options.out" 2>&1
+status=$?
+check "option values are not treated as the diff subcommand" [ "$status" -eq 0 ]
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -30,13 +30,37 @@ USAGE
 worktree_git() {
   local worktree="$1"
   shift
-  if [ "${1:-}" = diff ]; then
-    shift
-    set -- diff --no-ext-diff "$@"
-  fi
+  local -a git_args
+  git_args=()
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -C | -c | --attr-source | --config-env | --git-dir | --list-cmds | --namespace | --super-prefix | --work-tree)
+        git_args+=("$1")
+        shift
+        if [ "$#" -gt 0 ]; then
+          git_args+=("$1")
+          shift
+        fi
+        ;;
+      diff)
+        git_args+=("$1" --no-ext-diff)
+        shift
+        git_args+=("$@")
+        break
+        ;;
+      -*)
+        git_args+=("$1")
+        shift
+        ;;
+      *)
+        git_args+=("$@")
+        break
+        ;;
+    esac
+  done
   git -C "$worktree" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
     -c core.untrackedCache=false -c diff.external= -c submodule.recurse=false \
-    -c core.quotepath=off "$@"
+    -c core.quotepath=off ${git_args[@]+"${git_args[@]}"}
 }
 
 worktree_paths_matching_ere() {
