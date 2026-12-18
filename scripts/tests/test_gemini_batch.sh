@@ -764,5 +764,107 @@ BUDGET_FILE="$work/b-zero" gb reserve --job security --requests 1 --in-tokens 10
 [ "$rc" = 1 ]; check "a zero batch cap refuses" "$?"
 case "$err" in *budget.month_batches*) ok "a zero batch cap names the key" ;; *) bad "a zero batch cap names the key" "$err" ;; esac
 
+# --- poll-time budget settlement to actual token usage --------------------------
+# settle-down after success: full max output reserved at submit, replaced by
+# actual usageMetadata on poll, freeing budget for later batches in the month.
+new_case
+sed 's/^month_cost_microusd=.*/month_cost_microusd=400000/' "$budget_fixture" > "$work/b-settle"
+mk_prs 1 2
+BUDGET_FILE="$work/b-settle" gb scan
+BUDGET_FILE="$work/b-settle" gb submit --threshold 2
+[ "$rc" = 0 ]; check "settle: first 2-PR check batch submits under tight cap" "$?"
+jq -e '.batches==1 and .requests==2 and .check_requests==2 and .out_tokens==32768 and .cost_microusd>327680' "$STATE/counters/$cur_month.json" >/dev/null; check "settle: submit reserves full max output tokens and worst-case cost" "$?"
+# Before poll settles, a second 2-PR batch exceeds the 400000 cost cap.
+mk_prs 3 4
+BUDGET_FILE="$work/b-settle" gb scan
+BUDGET_FILE="$work/b-settle" gb submit --threshold 2
+[ "$rc" = 1 ]; check "settle: second batch refused while first reservation is unsettled" "$?"
+case "$err" in *budget.month_cost_microusd*) ok "settle: unsettled refusal names month_cost_microusd" ;; *) bad "settle: unsettled refusal names month_cost_microusd" "$err" ;; esac
+# Poll returns actual usage (numeric + thoughtsTokenCount on PR 1, string counts + null thoughts on PR 2).
+cat > "$MOCK_DIR/batch-state.json" <<EOF
+{"done":true,"metadata":{"state":"BATCH_STATE_SUCCEEDED"},"response":{"inlinedResponses":[
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr1__$(sha 1)000"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Clean."}]}}],"usageMetadata":{"promptTokenCount":500,"candidatesTokenCount":120,"thoughtsTokenCount":30}}},
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr2__$(sha 2)000"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Clean."}]}}],"usageMetadata":{"promptTokenCount":"400","candidatesTokenCount":"100","thoughtsTokenCount":null}}}
+]}}
+EOF
+BUDGET_FILE="$work/b-settle" gb poll
+[ "$rc" = 0 ]; check "settle: poll succeeds" "$?"
+# Actual: in=900, out=250, cost=(900*2000 + 250*10000 + 999)/1000 = 4300; counts unchanged.
+jq -e '.batches==1 and .requests==2 and .check_requests==2 and .in_tokens==900 and .out_tokens==250 and .cost_microusd==4300' "$STATE/counters/$cur_month.json" >/dev/null; check "settle: counters settle down to actual tokens and cost" "$?"
+bf_settle="$(find "$STATE/batches" -maxdepth 1 -name '*.json' ! -name '*.response.json' | head -n 1)"
+jq -e '.budget_settled==true and .settled_in_tokens==900 and .settled_out_tokens==250 and .settled_cost_microusd==4300' "$bf_settle" >/dev/null; check "settle: batch record marks budget_settled with actuals" "$?"
+# Now the previously queued PRs 3 and 4 can submit within the same monthly cap.
+BUDGET_FILE="$work/b-settle" gb submit --threshold 2
+[ "$rc" = 0 ]; check "settle: freed budget allows subsequent batch within the monthly cap" "$?"
+
+# mixed batch: one request reports usage, another fails -> succeeded settles, failed keeps reservation
+new_case
+mk_prs 1 2
+gb scan
+gb submit --threshold 2
+[ "$rc" = 0 ]; check "mixed settle: batch submits" "$?"
+bf_mixed="$(find "$STATE/batches" -maxdepth 1 -name '*.json' ! -name '*.response.json' | head -n 1)"
+r2_in="$(jq -r '.reserved_requests[1].in_tokens' "$bf_mixed")"
+cat > "$MOCK_DIR/batch-state.json" <<EOF
+{"done":true,"metadata":{"state":"BATCH_STATE_SUCCEEDED"},"response":{"inlinedResponses":[
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr1__$(sha 1)000"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Clean."}]}}],"usageMetadata":{"promptTokenCount":500,"candidatesTokenCount":100}}},
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr2__$(sha 2)000"},"error":{"code":500,"message":"backend failure"}}
+]}}
+EOF
+gb poll
+[ "$rc" = 0 ]; check "mixed settle: poll succeeds" "$?"
+exp_in=$((500 + r2_in))
+exp_out=$((100 + 16384))
+exp_cost=$(((exp_in * 2000 + exp_out * 10000 + 999) / 1000))
+jq -e --argjson ei "$exp_in" --argjson eo "$exp_out" --argjson ec "$exp_cost"   '.batches==1 and .requests==2 and .check_requests==2 and .in_tokens==$ei and .out_tokens==$eo and .cost_microusd==$ec'   "$STATE/counters/$cur_month.json" >/dev/null; check "mixed settle: succeeded request settles while failed request keeps reservation" "$?"
+
+# no settle on missing usageMetadata: full reservation is kept
+new_case
+mk_prs 1 2
+gb scan
+gb submit --threshold 2
+res_before="$(jq -c '{in_tokens,out_tokens,cost_microusd}' "$STATE/counters/$cur_month.json")"
+cat > "$MOCK_DIR/batch-state.json" <<EOF
+{"done":true,"metadata":{"state":"BATCH_STATE_SUCCEEDED"},"response":{"inlinedResponses":[
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr1__$(sha 1)000"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Clean."}]}}]}},
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr2__$(sha 2)000"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Clean."}]}}],"usageMetadata":{"promptTokenCount":200}}}
+]}}
+EOF
+gb poll
+[ "$rc" = 0 ]; check "missing usage: poll succeeds" "$?"
+res_after="$(jq -c '{in_tokens,out_tokens,cost_microusd}' "$STATE/counters/$cur_month.json")"
+[ "$res_before" = "$res_after" ]; check "missing or incomplete usage keeps full reservation" "$?"
+
+# no settle on failed batch: full reservation is kept
+new_case
+mk_prs 1 2
+gb scan
+gb submit --threshold 2
+res_before="$(jq -c '{in_tokens,out_tokens,cost_microusd}' "$STATE/counters/$cur_month.json")"
+echo '{"done":true,"metadata":{"state":"BATCH_STATE_FAILED"}}' > "$MOCK_DIR/batch-state.json"
+gb poll
+[ "$rc" = 0 ]; check "failed batch: poll records failure" "$?"
+res_after="$(jq -c '{in_tokens,out_tokens,cost_microusd}' "$STATE/counters/$cur_month.json")"
+[ "$res_before" = "$res_after" ]; check "failed batch keeps full reservation" "$?"
+
+# month at the cap still refuses new requests even after settlement
+new_case
+mk_prs 1
+gb scan
+gb submit --threshold 1
+cat > "$MOCK_DIR/batch-state.json" <<EOF
+{"done":true,"metadata":{"state":"BATCH_STATE_SUCCEEDED"},"response":{"inlinedResponses":[
+  {"metadata":{"key":"yohei1126_agent-ops-kit__pr1__$(sha 1)000"},"response":{"candidates":[{"finishReason":"STOP","content":{"parts":[{"text":"Clean."}]}}],"usageMetadata":{"promptTokenCount":500,"candidatesTokenCount":100}}}
+]}}
+EOF
+gb poll
+# Settled cost is (500*2000 + 100*10000 + 999)/1000 = 2000 microUSD; cap at 2000 refuses any new request.
+sed 's/^month_cost_microusd=.*/month_cost_microusd=2000/' "$budget_fixture" > "$work/b-at-cap"
+mk_prs 2
+BUDGET_FILE="$work/b-at-cap" gb scan
+BUDGET_FILE="$work/b-at-cap" gb submit --threshold 1
+[ "$rc" = 1 ]; check "month at cap after settlement still refuses new requests" "$?"
+case "$err" in *budget.month_cost_microusd*) ok "at-cap refusal names month_cost_microusd" ;; *) bad "at-cap refusal names month_cost_microusd" "$err" ;; esac
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" = 0 ]

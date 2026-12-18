@@ -731,29 +731,35 @@ reserve() {
   over="$(budget_over "$n_b" "$n_r" "$n_c" "$n_i" "$n_o" "$n_k")"
   [ -z "$over" ] || { log "cap reached for $job (DENY budget.$over); nothing submitted" >&2; return 1; }
   RESERVED_MODEL="$model"
+  RESERVED_IN="$tin"
   RESERVED_OUT="$out"
   RESERVED_COST="$cost"
+  RESERVED_MONTH="$month"
   [ "$dry" = 1 ] && return 0
   jset "$counters" '.batches=$b|.requests=$r|.check_requests=$c|.in_tokens=$i|.out_tokens=$o|.cost_microusd=$k' \
     --argjson b "$n_b" --argjson r "$n_r" --argjson c "$n_c" --argjson i "$n_i" --argjson o "$n_o" --argjson k "$n_k"
 }
 RESERVED_MODEL=""
+RESERVED_IN=0
 RESERVED_OUT=0
 RESERVED_COST=0
+RESERVED_MONTH=""
 
-# submit_batch JOB REQFILE(JSON array of {key,text[,sys]}) -> sets BATCH_ID
+# submit_batch JOB REQFILE(JSON array of {key,text[,sys],in_tokens}) -> sets BATCH_ID
 BATCH_ID=""
 submit_batch() {
-  local job="$1" reqs="$2" model body id bf code local_d
+  local job="$1" reqs="$2" model mout body id bf code local_d
   model="$(model_for "$job")"
+  mout="$(max_out "$job")"
   local_d="${SLOT_LOCAL_DATE:-$today}"
   body="$tmpd/body.json"
-  jq -n --arg sys "$(brief_for "$job")" --argjson mx "$(max_out "$job")" --arg dn "$job-$local_d" --slurpfile r "$reqs" \
+  jq -n --arg sys "$(brief_for "$job")" --argjson mx "$mout" --arg dn "$job-$local_d" --slurpfile r "$reqs" \
     '{batch:{display_name:$dn,input_config:{requests:{requests:[$r[0][]|{request:{systemInstruction:{parts:[{text:(.sys // $sys)}]},contents:[{role:"user",parts:[{text:.text}]}],generationConfig:{maxOutputTokens:$mx,temperature:0.2}},metadata:{key:.key}}]}}}}' > "$body"
   id="b$now-$job-$$"
   bf="$state/batches/$id.json"
-  jq -n --arg id "$id" --arg job "$job" --arg m "$model" --argjson t "$now" --arg ld "$local_d" --slurpfile r "$reqs" --argjson cost "$RESERVED_COST" \
-    '{id:$id,job:$job,model:$m,status:"submitting",submitted_at:$t,local_date:$ld,keys:[$r[0][].key],reserved_cost_microusd:$cost}' > "$bf"
+  jq -n --arg id "$id" --arg job "$job" --arg m "$model" --arg bm "$RESERVED_MONTH" --argjson t "$now" --arg ld "$local_d" --slurpfile r "$reqs" \
+    --argjson rin "$RESERVED_IN" --argjson rout "$RESERVED_OUT" --argjson cost "$RESERVED_COST" --argjson mx "$mout" \
+    '{id:$id,job:$job,model:$m,status:"submitting",submitted_at:$t,local_date:$ld,keys:[$r[0][].key],budget_month:$bm,reserved_in_tokens:$rin,reserved_out_tokens:$rout,reserved_cost_microusd:$cost,reserved_requests:[$r[0][]|{key:.key,in_tokens:(.in_tokens // 0),out_tokens:$mx}]}' > "$bf"
   code="$(api POST "models/$model:batchGenerateContent" "$tmpd/submit.json" "$body")"
   if [ "$code" != 200 ] || ! jq -e '.name|startswith("batches/")' "$tmpd/submit.json" >/dev/null 2>&1; then
     # A clean HTTP refusal created nothing at the provider; a transport failure
@@ -999,8 +1005,8 @@ cmd_submit() {
         cidx=$((cidx + 1))
         ckey="$(jq -r .key "$f")__chunk$cidx"
         est="$(est_tokens "$cf")"
-        jq --arg k "$ckey" --rawfile d "$cf" --arg h "$head" --arg r "$repo" --argjson p "$pr" \
-          '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```")}]' "$flash_reqs" > "$flash_reqs.tmp" && mv "$flash_reqs.tmp" "$flash_reqs"
+        jq --arg k "$ckey" --rawfile d "$cf" --arg h "$head" --arg r "$repo" --argjson p "$pr" --argjson it $((est + 400)) \
+          '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```"),in_tokens:$it}]' "$flash_reqs" > "$flash_reqs.tmp" && mv "$flash_reqs.tmp" "$flash_reqs"
         ftin=$((ftin + est + 400)); [ $((est + 400)) -gt "$freqin" ] && freqin=$((est + 400))
         fn=$((fn + 1))
       done
@@ -1008,8 +1014,8 @@ cmd_submit() {
     else
       est="$(est_tokens "$prep_dir/filtered.diff")"
       if [ "$est" -gt 100000 ]; then jset "$f" '.status="failed"|.reason="diff too large for one request"'; continue; fi
-      jq --arg k "$(jq -r .key "$f")" --rawfile d "$prep_dir/filtered.diff" --arg h "$head" --arg r "$repo" --argjson p "$pr" \
-        '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```")}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
+      jq --arg k "$(jq -r .key "$f")" --rawfile d "$prep_dir/filtered.diff" --arg h "$head" --arg r "$repo" --argjson p "$pr" --argjson it $((est + 400)) \
+        '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```"),in_tokens:$it}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
       tin=$((tin + est + 400)); [ $((est + 400)) -gt "$reqin" ] && reqin=$((est + 400))
       n=$((n + 1))
     fi
@@ -1079,11 +1085,79 @@ cmd_weekly() {
   [ -s "$inp" ] || { log "$job: no input"; return 0; }
   scan_file "$inp" || return 1
   est="$(est_tokens "$inp")"; est=$((est + 400))
-  jq -n --arg k "$job-$today" --rawfile t "$inp" '[{key:$k,text:("Public data:\n"+$t)}]' > "$reqs"
+  jq -n --arg k "$job-$today" --rawfile t "$inp" --argjson it "$est" '[{key:$k,text:("Public data:\n"+$t),in_tokens:$it}]' > "$reqs"
   reserve "$job" 1 "$est" "$est" || return 1
   [ "$dry" = 1 ] && { log "dry run: would submit $job"; return 0; }
   submit_batch "$job" "$reqs"
   printf '%s\n' "$now" > "$state/weekly/$job.last"
+}
+
+# settle_batch_budget BATCHFILE RESPONSEFILE: replace the worst-case monthly
+# reservation with usage reported by the provider. Requests whose usage is absent
+# or invalid keep their full reservation. Legacy batch records without the
+# reservation metadata are left untouched.
+settle_batch_budget() {
+  local b="$1" resp="$2" bm rin rout rcost cf model pin pout settled_json new_in new_out new_cost d_in d_out d_cost
+  [ "$(jq -r '.budget_settled // false' "$b")" = true ] && return 0
+  bm="$(jq -r '.budget_month // empty' "$b")"
+  rin="$(jq -r '.reserved_in_tokens // empty' "$b")"
+  rout="$(jq -r '.reserved_out_tokens // empty' "$b")"
+  rcost="$(jq -r '.reserved_cost_microusd // empty' "$b")"
+  { [ -n "$bm" ] && [ -n "$rin" ] && [ -n "$rout" ] && [ -n "$rcost" ]; } || return 0
+  case "$bm" in [0-9][0-9][0-9][0-9]-[0-9][0-9]) ;; *) return 0 ;; esac
+  { is_uint "$rin" && is_uint "$rout" && is_uint "$rcost"; } || return 0
+  cf="$state/counters/$bm.json"
+  [ -f "$cf" ] || return 0
+  validate_counters "$cf"
+  model="$(jq -r '.model // empty' "$b")"
+  pin="$(price_in "$model")"
+  pout="$(price_out "$model")"
+  settled_json="$(jq -c --slurpfile bf "$b" '
+    def uintv: ((type == "number") and (. >= 0) and (floor == .)) or ((type == "string") and test("^[0-9]+$"));
+    def numv: if type == "string" then tonumber else . end;
+    def valid_entry:
+      . as $e |
+      ($e != null)
+      and (($e.error // null) == null)
+      and (($e.response // null) != null)
+      and (($e.response.usageMetadata | type) == "object")
+      and ($e.response.usageMetadata.promptTokenCount | uintv)
+      and ((($e.response.usageMetadata.candidatesTokenCount // null) != null) or (($e.response.usageMetadata.thoughtsTokenCount // null) != null))
+      and ((($e.response.usageMetadata.candidatesTokenCount // null) == null) or ($e.response.usageMetadata.candidatesTokenCount | uintv))
+      and ((($e.response.usageMetadata.thoughtsTokenCount // null) == null) or ($e.response.usageMetadata.thoughtsTokenCount | uintv));
+    def actual_in: .response.usageMetadata.promptTokenCount | numv;
+    def actual_out:
+      ((if (.response.usageMetadata.candidatesTokenCount // null) != null then (.response.usageMetadata.candidatesTokenCount | numv) else 0 end)
+       + (if (.response.usageMetadata.thoughtsTokenCount // null) != null then (.response.usageMetadata.thoughtsTokenCount | numv) else 0 end));
+    def inlines:
+      ((.response.inlinedResponses // []) | if type == "object" then (.inlinedResponses // []) elif type == "array" then . else [] end);
+    ($bf[0].reserved_requests // null) as $rr |
+    (inlines) as $entries |
+    if (($rr | type) == "array") and (($rr | length) > 0) then
+      ([$rr[] |
+        . as $r |
+        (($entries | map(select(.metadata.key == $r.key)) | .[0]) // null) as $e |
+        if ($e | valid_entry) then
+          {in: ($e | actual_in), out: ($e | actual_out)}
+        else
+          {in: ($r.in_tokens // 0), out: ($r.out_tokens // 0)}
+        end]) as $xs |
+      {in: ([$xs[].in] | add // 0), out: ([$xs[].out] | add // 0)}
+    elif (($entries | length) > 0 and ([$entries[] | select((valid_entry | not))] | length) == 0) then
+      {in: ([$entries[] | actual_in] | add // 0), out: ([$entries[] | actual_out] | add // 0)}
+    else
+      {in: ($bf[0].reserved_in_tokens // 0), out: ($bf[0].reserved_out_tokens // 0)}
+    end' "$resp")"
+  new_in="$(printf '%s' "$settled_json" | jq -r .in)"
+  new_out="$(printf '%s' "$settled_json" | jq -r .out)"
+  new_cost=$(((new_in * pin + new_out * pout + 999) / 1000))
+  d_in=$((new_in - rin))
+  d_out=$((new_out - rout))
+  d_cost=$((new_cost - rcost))
+  jset "$cf" '.in_tokens=([0,(.in_tokens+$di)]|max)|.out_tokens=([0,(.out_tokens+$dout)]|max)|.cost_microusd=([0,(.cost_microusd+$dk)]|max)' \
+    --argjson di "$d_in" --argjson dout "$d_out" --argjson dk "$d_cost"
+  jset "$b" '.budget_settled=true|.settled_in_tokens=$i|.settled_out_tokens=$o|.settled_cost_microusd=$k' \
+    --argjson i "$new_in" --argjson o "$new_out" --argjson k "$new_cost"
 }
 
 # ---- poll / post -----------------------------------------------------------
@@ -1143,6 +1217,7 @@ cmd_poll() {
           continue
         fi
         cp "$tmpd/poll.json" "${b%.json}.response.json"; chmod 600 "${b%.json}.response.json"
+        settle_batch_budget "$b" "${b%.json}.response.json"
         jset "$b" '.status="done"'
         bjob="$(jq -r .job "$b")"
         case "$bjob" in
@@ -1673,11 +1748,11 @@ submit_slot_flash() { # SLOT_NAME
       continue
     fi
     if [ "$jkind" = summary ]; then
-      jq --arg k "${jid}--${LOCAL_DATE}" --rawfile t "$inp" --rawfile s "$sysf" \
-        '. + [{key:$k,text:$t,sys:$s}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
+      jq --arg k "${jid}--${LOCAL_DATE}" --rawfile t "$inp" --rawfile s "$sysf" --argjson it "$req_est" \
+        '. + [{key:$k,text:$t,sys:$s,in_tokens:$it}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
     else
-      jq --arg k "${jid}--${LOCAL_DATE}" --rawfile t "$inp" --rawfile s "$sysf" \
-        '. + [{key:$k,text:("Public data:\n"+$t),sys:$s}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
+      jq --arg k "${jid}--${LOCAL_DATE}" --rawfile t "$inp" --rawfile s "$sysf" --argjson it "$req_est" \
+        '. + [{key:$k,text:("Public data:\n"+$t),sys:$s,in_tokens:$it}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
     fi
     tin=$((tin + req_est))
     [ "$req_est" -gt "$reqin" ] && reqin="$req_est"
