@@ -4,7 +4,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 
 if [ "$#" -eq 0 ]; then
-  set -- "$script_dir"/*.sh
+  set -- "$script_dir"/*.sh "$script_dir"/fixtures/gate-hygiene/*.sh
 fi
 
 mktemp_opt_re='([[:space:]]+-[[:alnum:]-]+)*'

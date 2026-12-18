@@ -408,7 +408,7 @@ login_check
 rm -f -- "$status_out"
 status_out=""
 if [ "$positional_count" -gt 0 ]; then
-  set -- "${positionals[@]}"
+  set -- "${positionals[@]+"${positionals[@]}"}"
 else
   set --
 fi

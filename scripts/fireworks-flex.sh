@@ -123,14 +123,14 @@ done
 same_file() { [ "$1" = "$2" ] || { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }; }
 if [ -n "$prompt_file" ] && same_file "$out_file" "$prompt_file"; then die "--out must not be the prompt file" 2; fi
 if [ "${#inputs[@]}" -gt 0 ]; then
-  for f in "${inputs[@]}"; do ! same_file "$out_file" "$f" || die "--out must not be an input file" 2; done
+  for f in "${inputs[@]+"${inputs[@]}"}"; do ! same_file "$out_file" "$f" || die "--out must not be an input file" 2; done
 fi
 [ "$dry" = 1 ] || rm -f "$out_file"
 [ -z "$parse_err" ] || die "$parse_err" 2
 [ -n "$prompt_file" ] || die "--prompt-file is required" 2
 [ -f "$prompt_file" ] || die "prompt file not found: $prompt_file" 2
 if [ "${#inputs[@]}" -gt 0 ]; then
-  for f in "${inputs[@]}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
+  for f in "${inputs[@]+"${inputs[@]}"}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
 fi
 # Numbers are normalized as decimal first (010 is 10, 000 is zero), so the JSON
 # below never gets a leading-zero literal and zero is refused after normalizing.
@@ -212,7 +212,7 @@ EOF_PATTERNS
 {
   cat "$prompt_file"
   if [ "${#inputs[@]}" -gt 0 ]; then
-    for f in "${inputs[@]}"; do printf '\n\n--- %s ---\n' "$(basename "$f")"; cat "$f"; done
+    for f in "${inputs[@]+"${inputs[@]}"}"; do printf '\n\n--- %s ---\n' "$(basename "$f")"; cat "$f"; done
   fi
 } > "$tmpd/user.txt"
 
@@ -283,7 +283,7 @@ emit_finish_or_stop() {
   fi
   (
     unset FIREWORKS_API_KEY
-    event_emit "$kind" "${emit_args[@]}"
+    event_emit "$kind" "${emit_args[@]+"${emit_args[@]}"}"
   )
   emit_started=0
 }

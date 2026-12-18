@@ -258,7 +258,7 @@ run_tally /bin/bash "$tally" bogus
 expect_status "3: unknown command exits 2" 2
 expect_err "3: the unknown command is named" "unknown command"
 
-run_tally /bin/bash "$tally" tally "${main_args[@]}"
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}"
 expect_status "4: tally on the main fixture exits 0" 0
 expect_out_eq "5: tsv prints the sorted rows and then the summary" "$expected_main"
 expect_empty_err "5: a clean tally prints nothing on stderr"
@@ -317,7 +317,7 @@ expect_out "chooser 11: the missing summary line is printed" \
   "chooser missing 4 match 0 mismatch 0 match-rate n/a"
 
 before_ck="$(cksum "$records" "$events" "$aliases")"
-run_tally /bin/bash "$tally" tally "${main_args[@]}"
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}"
 after_ck="$(cksum "$records" "$events" "$aliases")"
 expect_eq "29: tally never modifies its input files" "$before_ck" "$after_ck"
 
@@ -332,16 +332,16 @@ expected_block="$(printf '%s\n' 'total 9' 'match 2' 'mismatch 1' 'unmapped 2' \
   'chooser decision-model 3 match 0 mismatch 1 match-rate 0%' \
   'chooser missing 4 match 0 mismatch 0 match-rate n/a')"
 
-run_tally /bin/bash "$tally" tally "${main_args[@]}" --format summary
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}" --format summary
 expect_status "32: summary format exits 0" 0
 expect_out_eq "33: summary prints only the summary block" "$expected_block"
 expect_no_out "34: summary prints no row" "$row7"
 
-run_tally /bin/bash "$tally" tally "${main_args[@]}" --format=tsv
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}" --format=tsv
 expect_status "35: --format=tsv is accepted" 0
 expect_out_eq "36: --format=tsv equals the default" "$expected_main"
 
-run_tally /bin/bash -x "$tally" tally "${main_args[@]}"
+run_tally /bin/bash -x "$tally" tally "${main_args[@]+"${main_args[@]}"}"
 expect_status "37: bash -x on tally exits 2" 2
 expect_err "37: bash -x names xtrace" "xtrace"
 expect_empty_out "37: bash -x prints no rows"
@@ -530,14 +530,14 @@ expect_status "70: tally without --input exits 2" 2
 run_tally /bin/bash "$tally" tally --input
 expect_status "71: --input without a value exits 2" 2
 
-run_tally /bin/bash "$tally" tally "${main_args[@]}" --bogus
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}" --bogus
 expect_status "72: an unknown option exits 2" 2
 expect_empty_out "72: a usage error prints nothing on stdout"
 
-run_tally /bin/bash "$tally" tally "${main_args[@]}" --format xml
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}" --format xml
 expect_status "73: an unknown format exits 2" 2
 
-run_tally /bin/bash "$tally" tally "${main_args[@]}" extra
+run_tally /bin/bash "$tally" tally "${main_args[@]+"${main_args[@]}"}" extra
 expect_status "74: a positional argument exits 2" 2
 
 run_tally /bin/bash "$tally" tally --input "$records" --input "$order"

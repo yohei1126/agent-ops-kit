@@ -128,15 +128,15 @@ expect_text() {
 adapter_args=(-- --dry-run -- run-p "$checkout" "$home/agy-work/brief.md")
 
 # 1. A preflight lane needs a pinned pull request and head.
-launch "$green" --lane review --as maintainer "${adapter_args[@]}"
+launch "$green" --lane review --as maintainer "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "1: preflight lane without --pr exits 2" 2
 expect_text "1: refusal names the preflight" "$err" "has preflight review-ready"
-launch "$green" --lane review --as maintainer --pr 7 "${adapter_args[@]}"
+launch "$green" --lane review --as maintainer --pr 7 "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "1: preflight lane without --expect-head exits 2" 2
 
 # 2. A red head refuses before the adapter starts.
 launch "$red" --lane review --as maintainer --pr 7 --expect-head "$head_sha" \
-  --checkout "$checkout" "${adapter_args[@]}"
+  --checkout "$checkout" "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "2: failing CI exits 1" 1
 expect_text "2: says no agent started" "$err" "no agent started"
 if [ -e "$home/agy-work/runs/run-p" ]; then
@@ -147,13 +147,13 @@ fi
 
 # 3. A moved head refuses too.
 launch "$green" --lane review --as maintainer --pr 7 --expect-head 0000000 \
-  --checkout "$checkout" "${adapter_args[@]}"
+  --checkout "$checkout" "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "3: head mismatch exits 1" 1
 
 # 4. Green: the entry point's dry-run reports the preflight and evidence.
 launch "$green" --lane review --as maintainer --dry-run --pr 7 \
   --expect-head "$head_sha" --checkout "$checkout" --test-log "$work_tmp/test.log" \
-  "${adapter_args[@]}"
+  "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "4: green dry-run exits 0" 0
 expect_text "4: prints the preflight result" "$out" "PREFLIGHT=review-ready PASS"
 evidence="$(printf '%s\n' "$out" | sed -n 's/^EVIDENCE=//p')"
@@ -170,13 +170,13 @@ fi
 : >"$home/gh.argv"
 launch "$green" --lane review --as maintainer --dry-run --pr 7 \
   --expect-head "$head_sha" --checkout "$checkout" --gh-repo example-org/example-repo \
-  "${adapter_args[@]}"
+  "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "4b: dry-run with --gh-repo exits 0" 0
 expect_text "4b: gh reads the named repository" "$(cat "$home/gh.argv")" "-R example-org/example-repo"
 
 # 5. Green: the adapter appends the evidence to the run brief once.
 launch "$green" --lane review --as maintainer --pr 7 --expect-head "$head_sha" \
-  --checkout "$checkout" "${adapter_args[@]}"
+  --checkout "$checkout" "${adapter_args[@]+"${adapter_args[@]}"}"
 expect_status "5: green launch reaches the adapter dry-run" 0
 brief_copy="$home/agy-work/runs/run-p/BRIEF.md"
 if [ -f "$brief_copy" ]; then

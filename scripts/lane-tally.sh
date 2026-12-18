@@ -690,7 +690,7 @@ reduce inputs as $line ({records: [], events: [], seen: {}, bad: null};
       end
   end'
 
-  if ! rendered="$(jq -n -r -R "${alias_args[@]}" \
+  if ! rendered="$(jq -n -r -R "${alias_args[@]+"${alias_args[@]}"}" \
     --arg input_name "$input_file" --arg format "$format" \
     "$jq_program" "$input_file" ${events[@]+"${events[@]}"} 2>/dev/null)"; then
     usage_error "could not read the input file: $input_file"

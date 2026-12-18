@@ -105,7 +105,7 @@ run() {
   export STUB_LOG
   rm -f "$STUB_LOG".*
   out="$(cd "$fx" && env -u GEMINI_DECISIONS_FREE_API_KEY -u GEMINI_DECISIONS_PAID_API_KEY \
-    PATH="$stub:$PATH" "$@" bash "$script" "${args[@]}" 2> "$work_tmp/err")"
+    PATH="$stub:$PATH" "$@" bash "$script" "${args[@]+"${args[@]}"}" 2> "$work_tmp/err")"
   status=$?
   err="$(cat "$work_tmp/err")"
 }
@@ -143,7 +143,7 @@ run
 check "ambiguous without base is a usage error" 2 "$status"
 
 # ---- ambiguous: public repository ------------------------------------------
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" GEMINI_DECISIONS_PAID_API_KEY="$PAID_VALUE" STUB_NOUL=0.9 STUB_CONF=0.95
 check "public confident yes -> full" full "$(field .outcome)"
 check "public confident yes exits 0" 0 "$status"
@@ -154,38 +154,38 @@ check "visibility lookup asks for visibility" "repo view example/repo --json vis
 check "free key tier is recorded" free "$(field .key_tier)"
 check "output never contains a key" "" "$(printf '%s%s' "$out" "$err" | grep -F -e "$FREE_VALUE" -e "$PAID_VALUE")"
 
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" STUB_NOUL=0.1 STUB_CONF=0.95
 check "public confident no -> light" light "$(field .outcome)"
 check "public confident no exits 0" 0 "$status"
 
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" STUB_NOUL=0.9 STUB_CONF=0.69
 check "low confidence -> ask-maintainer" ask-maintainer "$(field .outcome)"
 check "low confidence exits 3" 3 "$status"
 
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" STUB_NOUL=0.9 STUB_CONF=0.70
 check "confidence equal to threshold is accepted" full "$(field .outcome)"
 
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_PAID_API_KEY="$PAID_VALUE"
 check "public without free key may use the paid key" paid "$(keys_used)"
 
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC
 check "public without any key -> ask-maintainer" ask-maintainer "$(field .outcome)"
 check "public without any key sends nothing" 0 "$(calls)"
 
 # ---- ambiguous: non-public or unknown visibility needs the paid key ---------
 for vis in PRIVATE INTERNAL FAIL GARBAGE EMPTY WEIRD; do
-  args=("${amb[@]}")
+  args=("${amb[@]+"${amb[@]}"}")
   run STUB_VISIBILITY="$vis" GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE"
   check "visibility $vis with only a free key -> ask-maintainer" ask-maintainer "$(field .outcome)"
   check "visibility $vis with only a free key exits 3" 3 "$status"
   check "visibility $vis with only a free key sends nothing" 0 "$(calls)"
 
-  args=("${amb[@]}")
+  args=("${amb[@]+"${amb[@]}"}")
   run STUB_VISIBILITY="$vis" GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" GEMINI_DECISIONS_PAID_API_KEY="$PAID_VALUE"
   check "visibility $vis uses the paid key" paid "$(keys_used)"
   check "visibility $vis records paid key tier" paid "$(field .key_tier)"
@@ -198,15 +198,15 @@ cp "$stub/curl" "$nogh/curl"
 for c in bash git jq python3 mktemp wc tr cat sed rm env grep; do
   p="$(command -v "$c")" && ln -sf "$p" "$nogh/$c"
 done
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 STUB_LOG="$work_tmp/log"; export STUB_LOG; rm -f "$STUB_LOG".*
-out="$(cd "$fx" && env PATH="$nogh" GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" bash "$script" "${args[@]}" 2>/dev/null)"; status=$?
+out="$(cd "$fx" && env PATH="$nogh" GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" bash "$script" "${args[@]+"${args[@]}"}" 2>/dev/null)"; status=$?
 check "missing gh with only a free key -> ask-maintainer" ask-maintainer "$(field .outcome)"
 check "missing gh with only a free key sends nothing" 0 "$(calls)"
 
 # ---- API and response failures fail closed ---------------------------------
 for mode in fail http500 malformed stringly; do
-  args=("${amb[@]}")
+  args=("${amb[@]+"${amb[@]}"}")
   run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE" STUB_CURL="$mode"
   check "API $mode -> ask-maintainer" ask-maintainer "$(field .outcome)"
   check "API $mode exits 3" 3 "$status"
@@ -249,12 +249,12 @@ run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE"
 check "unknown settings key -> ask-maintainer" ask-maintainer "$(field .outcome)"
 
 # ---- projected cost from consumer settings ---------------------------------
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PRIVATE GEMINI_DECISIONS_PAID_API_KEY="$PAID_VALUE"
 check "paid call reports a projected call cost" 1 "$(field .call_cost_microusd)"
 check "paid call reports the projected month fits the cap" true "$(field .projected_fits_cap)"
 
-args=("${amb[@]}")
+args=("${amb[@]+"${amb[@]}"}")
 run STUB_VISIBILITY=PUBLIC GEMINI_DECISIONS_FREE_API_KEY="$FREE_VALUE"
 check "free call reports no paid cost" null "$(field .call_cost_microusd)"
 
