@@ -17,44 +17,39 @@ Keep personal and family details out of work bots.
 ## 1. Ops rules live in shared notes, not Agent Skills
 
 Cross-bot ops rules (roles, inter-bot communication, and progress) live in
-shared durable notes, this docs repo, or both. Do not store those ops rules as
-Agent Skills.
+shared durable notes, this docs repo, or both, never as Agent Skills.
 
-Reserve Agent Skills for reusable procedures many bots share, for example:
-
-- writing style
-- platform posting workflows
-
-This repository is documentation. It is not an Agent Skills pack.
+Reserve Agent Skills for reusable procedures many bots share, such as writing
+style or platform posting workflows. This repository is documentation, not an
+Agent Skills pack.
 
 ## 2. When to create a long-lived sidebar bot
 
 Create a long-lived domain bot when the topic will last roughly a month or
-more, such as a product area, a recurring ops lane, or a writing stream.
+more, such as a product area, recurring ops lane, or writing stream.
 
-- Use the name pattern `Domain｜Role`. The fullwidth vertical bar is fine.
+- Use the name pattern `Domain｜Role`; the fullwidth vertical bar is fine.
   Keep Domain and Role short and stable.
-- Fill in a real description: what the bot owns, what it does *not* own, and
-  where its durable notes live.
-- Point it at the dated folder that holds its weekly progress note (see
-  [Weekly progress](#9-weekly-progress-source-of-truth)). A shared
-  workspace status file is optional.
+- Describe what the bot owns, what it does *not* own, and where its durable
+  notes live.
+- Point it at the dated folder for its weekly progress note (see
+  [Weekly progress](#9-weekly-progress-source-of-truth)). A shared workspace
+  status file is optional.
 
-Use a one-off chat or cloud agent when the work is a single PR, a one-time
-research question, or a short burst of tool calls. Do not promote every chat
-into a sidebar bot.
+Use a one-off chat or cloud agent for a single PR, one-time research question,
+or short burst of tool calls. Do not promote every chat into a sidebar bot.
 
-The operator talks to the domain bot directly. Do not send every topic through
-a central bot or a permanent multi-bot room (see
+The operator talks to the domain bot directly; do not send every topic through
+a central bot or permanent multi-bot room (see
 [Talk to the responsible bot](#3-talk-to-the-responsible-bot)).
 
 ## 3. Talk to the responsible bot
 
 The operator messages the domain bot that owns the topic directly.
 
-- Do not route every topic through a central bot.
-- Do not route every topic through a permanent multi-bot room.
-- Isolated code work starts a fresh cloud coding agent (see
+- Do not route every topic through a central bot or a permanent multi-bot
+  room.
+- Start isolated code work as a fresh cloud coding agent (see
   [Code and documents](#5-code-and-documents-use-different-workers)), not a
   standing room.
 
@@ -65,10 +60,10 @@ design review or cross-domain triage.
 
 - Never create one room per PR or issue.
 - For isolated code work, prefer a fresh cloud coding agent or a single chat.
-- When the consultation ends, capture the decisions in shared durable notes.
-  The room is not the system of record.
-- Do not keep a standing multi-bot room only to relay facts between domains.
-  Send a low-priority message to the responsible domain bot instead (see
+- When the consultation ends, capture decisions in shared durable notes. The
+  room is not the system of record.
+- Do not keep a standing multi-bot room to relay facts between domains; send
+  a low-priority message to the responsible domain bot instead (see
   [Bot-to-bot messages](#7-bot-to-bot-messages-default-to-low-priority)).
 
 ## 5. Code and documents use different workers
@@ -76,16 +71,16 @@ design review or cross-domain triage.
 - Code changes (features, fixes, refactors, follow-up fixes, CI pins, and PR
   hygiene): use a fresh coding agent (or subagent) on a remote branch for each
   pull request or separate coding task, in the lane the
-  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order) gives. Give it a self-contained
-  brief with the goal, constraints, full URLs or paths, and how to tell the work
-  is done. Do not keep reusing one long agent that carries a huge history. Use
-  the local Cursor Agent CLI (`agent -p`) only when the work must run on the
-  registered workstation (Mac pre-release smoke, local runtime checks, local
-  hardware, local-only files, or headless local tooling), and run it only under
-  `~/agent-work/<repo>` (`mkdir -p ~/agent-work`).
+  [coding lane order](agy-quota-and-coding-lanes.md#coding-lane-order) gives.
+  Give it a self-contained brief with the goal, constraints, full URLs or
+  paths, and how to tell the work is done. Do not reuse one long agent with a
+  huge history. Use the local Cursor Agent CLI (`agent -p`) only when work
+  must run on the registered workstation (Mac pre-release smoke, local runtime
+  checks, local hardware, local-only files, or headless local tooling), and
+  only under `~/agent-work/<repo>` (`mkdir -p ~/agent-work`).
 - Documents, articles, and decks: a document worker drafts the whole piece,
-  and the kit adapter or the calling script commits the approved text into the
-  repo. Never use `agy` for code or smoke verification. Where the plan allows
+  and the kit adapter or calling script commits approved text into the repo.
+  Never use `agy` for code or smoke verification. Where the plan allows
   automated `agy`, it works only under `~/agy-work/<repo>` (see
   [Fixed checkout roots](workstation-handoffs.md#fixed-checkout-roots)); where
   it does not, see [Plan-limited agy](workstation-handoffs.md#plan-limited-agy).
@@ -95,19 +90,18 @@ design review or cross-domain triage.
 - Run recurring unattended loops on CI and serverless runtimes, not through a
   chat bot; try low-cost lanes first and use the interactive agent only for
   key moments.
-- When a workflow change or a denied token scope would be pushed from the box,
+- When a workflow change or denied token scope would be pushed from the box,
   push from the workstation instead and never widen the token. (Issue draft 5)
 
 ### Coding agents change files only
 
 Every coding agent (headless `agy`, `agent -p`, OpenCode, Command Code, and
-others) changes files only and runs without secrets, so credentials stay out
-of the agent environment. Branching, committing, pushing, and draft pull
-request creation stay in the kit adapter, the calling script, or the collect
-step (see
+others) changes files only and runs without secrets. Branching, committing,
+pushing, and draft pull request creation stay in the kit adapter, calling
+script, or collect step (see
 [Collect agy handoffs in one Mac shell](launch-approvals-and-collection.md#collect-agy-handoffs-in-one-mac-shell-and-keep-reporting-thin)).
 The `agent-git` check enforces this in agent-facing kit docs; see
-`scripts/dev-loop-gate.sh --help`. The one exception is the maintainer running
+`scripts/dev-loop-gate.sh --help`. The exception is the maintainer running
 `agy` interactively.
 
 Do not ask a long-lived domain bot to own every commit for a PR. Do not ask a
@@ -128,11 +122,10 @@ one-writer parallel controls, and card-style launch confirmation are in
 
 ## 6. Start fresh agents to control token cost
 
-Switch agents often. Long threads accumulate context and cost.
-
-For each new pull request, follow-up fix, or separate coding task, start a
-fresh cloud coding agent or subagent with a self-contained brief. Do not keep
-reusing one long agent with a huge history.
+Switch agents often. Long threads accumulate context and cost. For each new
+pull request, follow-up fix, or separate coding task, start a fresh cloud
+coding agent or subagent with a self-contained brief; do not reuse one long
+agent with a huge history.
 
 Exceptions:
 
@@ -141,31 +134,29 @@ Exceptions:
 - Hands-on hardware or local work that must stay in one machine session may
   keep the same agent while that session continues.
 
-If a thread has already wandered across topics, start a new agent with a short
-handoff note.
+If a thread has wandered across topics, start a new agent with a short handoff
+note.
 
 ## 7. Bot-to-bot messages default to low priority
 
-- Low (deferred) priority is the default. The recipient may act on its next
+- Low (deferred) priority is the default; the recipient may act on its next
   scheduled pass or when the operator opens that bot.
 - Use high priority only when the recipient must act *now*: a blocker, a
   production incident, or an operator-declared deadline.
 
-Do not send high-priority pings for FYI updates. Put FYIs in shared durable
+Do not send high-priority pings for FYI updates; put them in shared durable
 notes or the weekly progress doc. An optional status file may carry the same
 short FYI for a progress-bot rollup.
 
 When another domain needs a fact (for example, external reactions), send a
-low-priority message to the responsible domain bot. Do not keep a standing
-multi-bot room just to relay those facts.
+low-priority message to the responsible domain bot instead of keeping a
+standing multi-bot room to relay it.
 
 ## 8. Record decisions in shared notes
 
 The bot that heard the operator's decision records it in shared durable notes,
 such as a shared journal or memo. Do not relay the decision through a chain of
-bots.
-
-Routines must not read other bots' transcripts.
+bots. Routines must not read other bots' transcripts.
 
 - Point bots at those notes (paths or short summaries), not at each other's
   chat history.
@@ -175,32 +166,29 @@ Routines must not read other bots' transcripts.
 ## 9. Weekly progress source of truth
 
 The Drive weekly Google Doc is the single source of truth for weekly progress
-digests (such as Monday rollups) and operator reviews.
-
-Each long-lived work bot writes its weekly progress note into the collaborative
-weekly document under a dated folder in Google Drive (for example,
-`YYYY-MM-DD`). Keep entries short: current focus, blockers, and next steps. Do
-not record Drive folder IDs in work notes or in this repository.
+digests (such as Monday rollups) and operator reviews. Each long-lived work
+bot writes a short weekly progress note into the collaborative weekly document
+under a dated folder in Google Drive (for example, `YYYY-MM-DD`): current
+focus, blockers, and next steps. Do not record Drive folder IDs in work notes
+or this repository.
 
 Follow these rules for weekly progress tracking:
 
 - **Drive weekly Google Doc is the source of truth**: the progress bot uses the
-  Drive weekly Doc as the authoritative record when preparing weekly digests.
+  Drive weekly Doc as the authoritative record for weekly digests.
 - **Status files are optional auxiliary notes**: files under
-  `/home/box/status/<slug>.md` are optional supplementary notes. Missing or
-  stale status files are not gaps or defects.
-- **Progress bot prefers the Drive Doc**: the progress bot prioritizes the
-  collaborative document and does not chase stale status files. It may use
-  status files as a secondary supplement when available.
+  `/home/box/status/<slug>.md` are optional supplements; missing or stale files
+  are not gaps or defects. The progress bot prefers the Drive Doc and does not
+  chase stale status files.
 - **Keep family information out of work-bot digests**: personal and family
   updates stay out of work progress documents, digests, and status files.
-- **Hygiene over task tracking**: progress documents and status files provide
+- **Hygiene over task tracking**: progress documents and status files give
   operator visibility. They do not replace repository issues or pull requests,
   and they never serve as an execution queue (see
   [`cast-and-routing.md`](cast-and-routing.md#daily-commander-versus-progress-bot)).
 - **Retirement cleanup**: when a bot is retired, remove or archive its section
-  in the weekly progress doc and remove its status file so the progress bot stops
-  aggregating it (see
+  in the weekly progress doc and remove its status file so the progress bot
+  stops aggregating it (see
   [Retire finished rooms and bots](#15-retire-finished-single-purpose-rooms-and-bots)).
 
 ## 10. Human tasks in the task app, agent jobs in the private job hub, schedules in the calendar
@@ -208,37 +196,35 @@ Follow these rules for weekly progress tracking:
 Track human work in the operator's task app, bot work in a private job hub, and
 dates in the calendar:
 
-- **Human tasks in the task app**: the operator's dedicated task app (Todoist or
-  an equivalent) tracks human work only. Use it for operator chores, personal
-  reminders, and non-agent tasks. Do not put bot or agent job queues in the human
-  task app.
-- **Agent jobs in the private job hub**: bot and agent jobs use a private job hub
-  (such as a private operations repository with Issues and labels) for bot
+- **Human tasks in the task app**: the dedicated task app (Todoist or an
+  equivalent) tracks human work only: operator chores, personal reminders, and
+  non-agent tasks. Do not put bot or agent job queues there.
+- **Agent jobs in the private job hub**: bot and agent jobs use a private job
+  hub (such as a private operations repository with Issues and labels) for
   assignments, launch triggers, status labels, and completion signals.
-- **Do not duplicate agent state**: keep agent job queues and run status inside
-  the private job hub. Do not duplicate agent job state into the human task app
-  unless the operator explicitly asks for a personal reminder about a human step
-  (for example, "approve this card").
+- **Do not duplicate agent state**: keep agent job queues and run status in the
+  private job hub. Copy state into the human task app only when the operator
+  explicitly asks for a personal reminder about a human step (for example,
+  "approve this card").
 - **Proactive queueing over silent drops**: when a human follow-up surfaces
   mid-conversation, Grok Bot proposes adding it to the human task app. When an
-  agent job surfaces, Grok Bot logs it in the private job hub instead of letting
-  the active conversation bury and silently drop it.
+  agent job surfaces, Grok Bot logs it in the private job hub instead of
+  letting the active conversation bury it.
 - **Launch proposals and card confirmation for immediate work**: when work
-  should run now, Grok Bot proposes launching on the matching lane (cloud versus
-  local; `agy` versus `agent`) with a short reason, then waits for an
-  operator-facing choice card (run with `agy`, run with `agent`, queue in the
-  private job hub, or cancel) unless standing permission or an explicit
-  instruction to run immediately covers that launch or send. Keep Auto-review
-  Allow lists and Antigravity `permissions.allow` entries narrow; the card is the
-  launch gate (see
+  should run now, Grok Bot proposes the matching lane (cloud versus local;
+  `agy` versus `agent`) with a short reason, then waits for an operator-facing
+  choice card (run with `agy`, run with `agent`, queue in the private job hub,
+  or cancel) unless standing permission or an explicit run-now instruction
+  covers that launch or send. Keep Auto-review Allow lists and Antigravity
+  `permissions.allow` entries narrow; the card is the launch gate (see
   [`cast-and-routing.md`](cast-and-routing.md#3-track-human-tasks-in-the-task-app-and-agent-jobs-in-a-private-job-hub)
   and
   [Prefer card-style launch confirmation](launch-approvals-and-collection.md#prefer-card-style-launch-confirmation-over-growing-allow-lists)).
-  For local approval prompt reduction and headless `agy -p` soft-deny handling,
-  see [Reduce local approval prompts](launch-approvals-and-collection.md#reduce-local-approval-prompts)
+  For approval prompt reduction and soft-deny handling, see
+  [Reduce local approval prompts](launch-approvals-and-collection.md#reduce-local-approval-prompts)
   and [Headless agy soft-deny handling](launch-approvals-and-collection.md#headless-agy-soft-deny-handling).
-  For fast brief prep (box → CopyFromBox; reuse inventory; split「brief 準備中」vs「agy 起動済み」),
-  see [Prepare agy docs briefs without long Mac heredocs](launch-approvals-and-collection.md#prepare-agy-docs-briefs-without-long-mac-heredocs).
+  For fast brief prep, see
+  [Prepare agy docs briefs without long Mac heredocs](launch-approvals-and-collection.md#prepare-agy-docs-briefs-without-long-mac-heredocs).
   For images, short video, PDF, and messy-log understanding on `agy`, see
   [Unstructured and multimodal offload](launch-approvals-and-collection.md#unstructured-and-multimodal-offload).
 - **Grok Bot dispatches from the private job hub**: Grok Bot reads and updates
@@ -248,18 +234,19 @@ dates in the calendar:
   [`cast-and-routing.md`](cast-and-routing.md#3-track-human-tasks-in-the-task-app-and-agent-jobs-in-a-private-job-hub)
   and
   [Control parallel `agy` and `agent` runs](workstation-handoffs.md#4-control-parallel-agy-and-agent-runs-to-prevent-branch-conflicts)).
-- **Handoff visibility in the private job hub**: label dispatched items with the
-  lane (`agy`, `agent`, `orchestrator-bot`, `cloud-coding`) and status
+- **Handoff visibility in the private job hub**: label dispatched items with
+  the lane (`agy`, `agent`, `orchestrator-bot`, `cloud-coding`) and status
   (`running`, `waiting`), prefix the title with the active lane or handoff
-  chain (such as `[agy]` or `[agent→agy]`), and record the assignee, target pull
-  request or checkout path, progress notes, and done criteria in the
+  chain (such as `[agy]` or `[agent→agy]`), and record the assignee, target
+  pull request or checkout path, progress notes, and done criteria in the
   description. Mark the item `running` on launch, `waiting` with the blocker
   when paused, and complete on finish so the queue shows status without chat
   archaeology (see
   [Format job items so handoff ownership is visible at a glance](cast-and-routing.md#format-job-items-so-handoff-ownership-is-visible-at-a-glance)).
 - **No second backlog**: do not maintain a parallel work-request queue in chat
-  transcripts, watched inbox folders, weekly progress docs, or workspace status
-  files. Those surfaces serve as execution channels or status summaries only.
+  transcripts, watched inbox folders, weekly progress docs, or workspace
+  status files. Those surfaces are execution channels or status summaries
+  only.
 - **Calendar as the schedule source of truth**: record dates and times in the
   calendar. Do not keep a second calendar of record in bot notes, progress
   docs, or status files.
@@ -318,18 +305,16 @@ repositories.
 
 ## 13. Issue-first coding and pull requests
 
-Open an Issue in the target repository before writing code or opening a pull
+Open an Issue in the target repository before coding or opening a pull
 request:
 
-- **Target-repo Issue first**: open an Issue in the target repository before
-  coding or opening a documentation pull request for that repository. Define the
-  goal, expected behavior, and constraints in the Issue.
+- **Target-repo Issue first**: define the goal, expected behavior, and
+  constraints in that Issue.
 - **Link pull requests to target Issues**: reference the target-repo Issue in
   the pull request description or title so review context remains connected.
-- **Job hub Issues do not replace target Issues**: Issues in the private job hub
-  track agent launches, dispatch queues, and worker run status. They do not
-  replace the Issue in the target repository for the code or documentation
-  change itself.
+- **Job hub Issues do not replace target Issues**: Issues in the private job
+  hub track agent launches, dispatch queues, and worker run status. They do not
+  replace the target repository Issue for the change itself.
 - **Write in English**: write issues and PRs in English throughout.
 - **Include full URLs**: include full URLs for repos, docs, and related issues.
   Do not write "the doc we talked about".
@@ -357,11 +342,10 @@ this public repository. Agent work without a task Issue does not start.
 
 ## 14. Cost and ops changes start as proposals
 
-Do not keep making ad hoc cleanups to rules, bots, and rooms mid-month unless
-something is broken.
-
-A cost/ops bot (or the [monthly audit checklist](monthly-audit.md)) proposes
-inventory and cleanup. It does not apply the cleanup itself.
+Do not make ad hoc cleanups to rules, bots, and rooms mid-month unless
+something is broken. A cost/ops bot (or the
+[monthly audit checklist](monthly-audit.md)) proposes inventory and cleanup;
+it does not apply the cleanup itself.
 
 1. The cost/ops bot or the monthly audit proposes changes only.
 2. The operator selects what to apply and opens a generalized monthly-audit
@@ -379,8 +363,8 @@ inventory and cleanup. It does not apply the cleanup itself.
 See [`tooling-and-cost.md`](tooling-and-cost.md),
 [`cast-and-routing.md`](cast-and-routing.md), and
 [`workstation-handoffs.md`](workstation-handoffs.md) for concrete cost,
-routing, and handoff rules, including plan pool separation, on-demand spend
-caps, routine timing, card-style launch confirmation, and Grok handoffs to
+routing, and handoff rules: plan pool separation, on-demand spend caps,
+routine timing, card-style launch confirmation, and Grok handoffs to
 Antigravity CLI (`agy`) and the local Cursor Agent CLI (`agent` or
 `cursor-agent`).
 
@@ -405,16 +389,16 @@ documentation, and non-secret code:
 
 - **Public by default**: keep reusable conventions, operational guides, shared
   skills, and general application code in public repositories. Public
-  repositories make conventions directly accessible to agents and collaborators
-  without extra token setup or credential plumbing.
-- **Private repositories by exception**: use private repositories only when
-  content is personal, secret-bearing, or install-specific. Examples include
-  credential storage, personal access tokens, tunnel identifiers, local machine
-  paths, and private job hub wiring.
+  repositories make conventions accessible to agents and collaborators without
+  extra token setup or credential plumbing.
+- **Private repositories by exception**: use private repositories only for
+  personal, secret-bearing, or install-specific content, such as credential
+  storage, personal access tokens, tunnel identifiers, local machine paths, and
+  private job hub wiring.
 - **Public repositories are not personal job stores**: public repositories must
-  never become the source of truth for personal job queues or secret values.
-  Keep personal job queues, launch triggers, and private operational state inside
-  the private job hub. Store secret values in 1Password (see
+  never be the source of truth for personal job queues or secret values. Keep
+  personal job queues, launch triggers, and private operational state in the
+  private job hub. Store secret values in 1Password (see
   [1Password is the source of truth for secrets](#18-1password-is-the-source-of-truth-for-secrets)).
 
 ## 17. Archive unused repositories
@@ -424,9 +408,8 @@ defaults:
 
 - **Archive over idle defaults**: when a repository is no longer actively
   maintained or referenced, mark it archived in GitHub repository settings.
-- **Prevent operator and agent confusion**: leaving dead repositories active
-  confuses search results and leads agents to propose changes in abandoned
-  locations.
+- **Prevent operator and agent confusion**: dead repositories confuse search
+  results and lead agents to propose changes in abandoned locations.
 - **Document the replacement**: before archiving, record a short pointer in the
   README to the active replacement repository or shared durable notes if one
   exists.
@@ -436,20 +419,20 @@ defaults:
 Store API keys, tokens, and other secret values in 1Password. Deploy-time and
 runtime reads come from that vault.
 
-- **1Password holds the secret values**: treat 1Password as the source of truth.
-  Do not paste secret values into docs, issues, pull requests, or chat.
-- **Cloudflare Worker secrets are injected at deploy time**: when deploying a
-  Worker, inject secrets from the 1Password source of truth into the Worker
-  secret store. Leave those values out of the repository.
-- **Committed `.env` files hold non-secret config only**: a `.env` file that is
-  committed may contain only values that are safe in git, such as public URLs
-  and feature flags.
+- **1Password holds the secret values**: treat it as the source of truth. Do
+  not paste secret values into docs, issues, pull requests, or chat.
+- **Cloudflare Worker secrets are injected at deploy time**: inject secrets
+  from 1Password into the Worker secret store at deploy time, and leave them
+  out of the repository.
+- **Committed `.env` files hold non-secret config only**: a committed `.env`
+  file may contain only values that are safe in git, such as public URLs and
+  feature flags.
 - **`.env.example` is placeholders only**: list variable names and placeholder
-  values in `.env.example` so operators know what to set locally.
+  values there so operators know what to set locally.
 - **Local workstation inject uses `op run`**: inject LLM API keys on a Mac
-  from 1Password with `op run` and an `op://` template. Keep secret values out
-  of plaintext `.env` files. If a local file already held a real key, delete
-  the value and rotate that key. Use a 1Password Service Account only for
+  from 1Password with `op run` and an `op://` template, and keep secret values
+  out of plaintext `.env` files. If a local file held a real key, delete the
+  value and rotate that key. Use a 1Password Service Account only for
   unattended automation. Grok Bot Vault holds bot-side browser-fill data. The
   procedure and store split are in
   [Inject local LLM API keys with 1Password](secrets-local-injection.md).
@@ -466,15 +449,26 @@ not create a dedicated tone bot to manage voice.
   request bodies remain in English per [`CONTRIBUTING.md`](../CONTRIBUTING.md).
   This voice rule applies to chat messages and status updates sent to the
   operator.
-- **Japanese chat voice**: default to polite ですます調 (`desu`/`masu`). Write
-  complete, clear sentences. Avoid abrupt だ or である as the default chat
-  register, and avoid slang-heavy casual phrasing unless the operator adopts
-  that style first. Keep answers concise. Politeness does not require lengthy
-  help-desk formalities, and chat is not a venue for stiff である essays.
-- **English chat voice**: use a plain, professional register. Write complete
-  sentences and lead with the answer. Contractions are acceptable when natural.
-  Avoid slang dumps, corporate filler, and casual defaults such as "hey",
-  "gonna", or "wanna". Match the operator's pace and message length.
+- **Japanese chat voice**: default to polite ですます調 (`desu`/`masu`), with
+  complete, clear sentences. Avoid abrupt だ or である and slang-heavy casual
+  phrasing unless the operator adopts that style first. Keep answers concise;
+  politeness does not require help-desk formalities or stiff である essays.
+- **English chat voice**: use a plain, professional register with complete
+  sentences, and lead with the answer. Contractions are acceptable when
+  natural. Avoid slang dumps, corporate filler, and casual defaults such as
+  "hey", "gonna", or "wanna". Match the operator's pace and message length.
+
+## 20. Lane-selection principles
+
+- Prefer portable lanes and avoid lock-in.
+- Choose the lowest resource use for the largest outcome.
+- Verify quality before accepting results.
+- Try safe experiments on public repositories first.
+- Automate repetitive work.
+- Inventory and subtract periodically.
+- Enforce a strict fail-closed data boundary.
+- Move heavy work off chat first: chat routes and verifies, while coding,
+  review, and research run on other lanes within existing caps.
 
 ## Lane routing and cost docs
 
