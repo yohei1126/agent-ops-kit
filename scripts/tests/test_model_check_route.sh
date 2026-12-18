@@ -290,12 +290,13 @@ cat > "$fake_bin/curl" <<'EOF'
 #!/usr/bin/env bash
 set -u
 m="$MOCK_DIR"
-method=GET; outf=""; url=""
+method=GET; outf=""; body=""; url=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -X) method="$2"; shift 2 ;;
     -o) outf="$2"; shift 2 ;;
-    -K | --connect-timeout | --max-time | -H | -w | --data-binary) shift 2 ;;
+    -K | --connect-timeout | --max-time | -H | -w) shift 2 ;;
+    --data-binary) body="${2#@}"; shift 2 ;;
     -*) shift ;;
     *) url="$1"; shift ;;
   esac
@@ -303,6 +304,10 @@ done
 if [ "$method" = GET ]; then
   printf '{"models":[{"name":"models/gemini-4-argon","supportedGenerationMethods":["batchGenerateContent"]},{"name":"models/gemini-3.8-flash","supportedGenerationMethods":["batchGenerateContent"]}]}\n' > "$outf"
 else
+  case "$url" in
+    *gemini-3.8-flash*) cp "$body" "$m/submit-flash.json" ;;
+    *) cp "$body" "$m/submit-check.json" ;;
+  esac
   printf '{"name":"batches/b1"}\n' > "$outf"
 fi
 printf '200'
@@ -338,6 +343,100 @@ it12="$gb_state/items/yohei1126_agent-ops-kit__pr12__${HEAD_C}.json"
 expect_jq "gemini-batch: >60 KB PR 12 submitted" "$(cat "$it12")" ".status" "submitted"
 expect_jq "gemini-batch: >60 KB PR 12 routed to gemini-batch-flash" "$(cat "$it12")" ".lane" "gemini-batch-flash"
 expect_jq "gemini-batch: >60 KB PR 12 records tier=full" "$(cat "$it12")" ".tier" "full"
+
+reg_scripts="$work/regression-scripts"
+mkdir -p "$reg_scripts/lib"
+cp "$gb_script" "$repo_root/scripts/policy-eval.sh" "$reg_scripts/"
+cp "$repo_root/scripts/lib/policy-eval.sh" "$reg_scripts/lib/"
+cat > "$reg_scripts/model-check-route.sh" <<'EOF'
+#!/usr/bin/env bash
+set -u
+if [ "${1:-}" = prepare ]; then
+  diff_file=""; out_dir=""; prev=""
+  for arg in "$@"; do
+    case "$prev" in
+      --diff-file) diff_file="$arg" ;;
+      --out-dir) out_dir="$arg" ;;
+    esac
+    prev="$arg"
+  done
+  if [ -n "$diff_file" ] && grep -q 'prepare-must-fail' "$diff_file"; then
+    exit 1
+  fi
+  if [ -n "$diff_file" ] && grep -q 'flash-no-chunks' "$diff_file"; then
+    mkdir -p "$out_dir"
+    cp "$diff_file" "$out_dir/filtered.diff"
+    printf '{"lane":"gemini-batch-flash","chunk_count":0}\n'
+    exit 0
+  fi
+fi
+exec bash "$REAL_ROUTE_SCRIPT" "$@"
+EOF
+chmod +x "$reg_scripts/model-check-route.sh"
+reg_rules="$work/regression.rules"
+cp "$repo_root/policy/rules" "$reg_rules"
+cat >> "$reg_rules" <<'EOF'
+
+id=gbatch.allow.repo.regression-test
+effect=permit
+principal=*
+action=gemini-batch.repo
+resource=example/project
+EOF
+queue_regression_item() {
+  local state_dir="$1" mock="$2" pr_num="$3" head="$4" key
+  key="example_project__pr${pr_num}__${head}"
+  mkdir -p "$state_dir/items"
+  jq -n --arg k "$key" --argjson p "$pr_num" --arg h "$head" '{key:$k,repo:"example/project",pr:$p,head:$h,queued_at:1798000000,status:"queued"}' > "$state_dir/items/$key.json"
+  jq -n --arg h "$head" '{headRefOid:$h,isDraft:true,state:"OPEN",author:{login:"example"},isCrossRepository:false,comments:[]}' > "$mock/view-$pr_num.json"
+  printf '%s\n' "$key"
+}
+
+case_a_mock="$work/case-a-mock"; case_a_state="$work/case-a-state"
+mkdir -p "$case_a_mock" "$case_a_state"
+head_a_bad="dddddddddddddddddddddddddddddddddddddddd"
+head_a_good="eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+key_a_bad="$(queue_regression_item "$case_a_state" "$case_a_mock" 20 "$head_a_bad")"
+key_a_good="$(queue_regression_item "$case_a_state" "$case_a_mock" 21 "$head_a_good")"
+cat > "$case_a_mock/diff-20.txt" <<'EOF'
+diff --git a/src/broken.sh b/src/broken.sh
+--- a/src/broken.sh
++++ b/src/broken.sh
+@@ -1 +1,2 @@
+ echo old
++echo prepare-must-fail
+EOF
+cp "$work/light.diff" "$case_a_mock/diff-21.txt"
+MOCK_DIR="$case_a_mock" REAL_ROUTE_SCRIPT="$route_script" POLICY_RULES="$reg_rules" GEMINI_API_KEY="test-key-0123456789" GEMINI_BATCH_NOW=1798000000 GEMINI_BATCH_BUDGET_FILE="$work/budget" PATH="$fake_bin:$PATH" bash "$reg_scripts/gemini-batch.sh" --state "$case_a_state" submit --threshold 1 >"$work/case-a.out" 2>"$work/case-a.err"
+reg_rc=$?
+[ "$reg_rc" -eq 0 ] || cat "$work/case-a.out" "$work/case-a.err" >&2
+[ "$reg_rc" -eq 0 ]; check "prepare failure: valid item still submits successfully" "$?"
+expect_jq "prepare failure: failed item stays queued" "$(cat "$case_a_state/items/$key_a_bad.json")" ".status" "queued"
+expect_jq "prepare failure: failed item has no batch id" "$(cat "$case_a_state/items/$key_a_bad.json")" '.batch // "none"' "none"
+expect_jq "prepare failure: valid item is submitted" "$(cat "$case_a_state/items/$key_a_good.json")" ".status" "submitted"
+jq -e --arg k "$key_a_good" '.batch.input_config.requests.requests as $r | ($r|length) == 1 and $r[0].metadata.key == $k' "$case_a_mock/submit-check.json" >/dev/null; check "prepare failure: batch contains only the valid request" "$?"
+jq -e --arg k "$key_a_good" '.reserved_requests as $r | ($r|length) == 1 and $r[0].key == $k' "$case_a_state"/batches/*.json >/dev/null; check "prepare failure: submitted request record has no empty entry" "$?"
+jq -e '.requests == 1 and .check_requests == 1' "$case_a_state"/counters/*.json >/dev/null; check "prepare failure: reservation counts only the valid request" "$?"
+grep -q 'prepare failed for example/project#20' "$work/case-a.out" "$work/case-a.err"; check "prepare failure: retry-safe skip is logged" "$?"
+
+case_b_mock="$work/case-b-mock"; case_b_state="$work/case-b-state"
+mkdir -p "$case_b_mock" "$case_b_state"
+head_b_bad="ffffffffffffffffffffffffffffffffffffffff"
+key_b_bad="$(queue_regression_item "$case_b_state" "$case_b_mock" 30 "$head_b_bad")"
+key_b_good="$(queue_regression_item "$case_b_state" "$case_b_mock" 31 "$head_a_good")"
+cp "$work/large.diff" "$case_b_mock/diff-30.txt"
+printf '+echo flash-no-chunks\n' >> "$case_b_mock/diff-30.txt"
+cp "$work/large.diff" "$case_b_mock/diff-31.txt"
+MOCK_DIR="$case_b_mock" REAL_ROUTE_SCRIPT="$route_script" POLICY_RULES="$reg_rules" GEMINI_API_KEY="test-key-0123456789" GEMINI_BATCH_NOW=1798000000 GEMINI_BATCH_BUDGET_FILE="$work/budget" PATH="$fake_bin:$PATH" bash "$reg_scripts/gemini-batch.sh" --state "$case_b_state" submit --threshold 1 >"$work/case-b.out" 2>"$work/case-b.err"
+reg_rc=$?
+[ "$reg_rc" -eq 0 ] || cat "$work/case-b.out" "$work/case-b.err" >&2
+[ "$reg_rc" -eq 0 ]; check "zero-chunk flash: valid chunked item submits successfully" "$?"
+expect_jq "zero-chunk flash: empty item stays queued" "$(cat "$case_b_state/items/$key_b_bad.json")" ".status" "queued"
+expect_jq "zero-chunk flash: empty item records zero chunks" "$(cat "$case_b_state/items/$key_b_bad.json")" ".chunks" "0"
+expect_jq "zero-chunk flash: empty item has no batch id" "$(cat "$case_b_state/items/$key_b_bad.json")" '.batch // "none"' "none"
+expect_jq "zero-chunk flash: valid item is submitted" "$(cat "$case_b_state/items/$key_b_good.json")" ".status" "submitted"
+jq -e --arg k "$key_b_good" '.batch.input_config.requests.requests as $r | ($r|length) > 0 and all($r[]; .metadata.key|startswith($k + "__chunk"))' "$case_b_mock/submit-flash.json" >/dev/null; check "zero-chunk flash: batch contains only valid item chunks" "$?"
+jq -e --arg k "$key_b_good" '.reserved_requests as $r | ($r|length) > 0 and all($r[]; .key|startswith($k + "__chunk"))' "$case_b_state"/batches/*.json >/dev/null; check "zero-chunk flash: submitted request record excludes empty item" "$?"
 
 # ==========================================================================
 # 6. Advisory vs blocking result classification (classify-result)
