@@ -60,7 +60,8 @@ script_dir="$(cd "$(dirname "$0")" && pwd -P)"
 settings_lib="$script_dir/lib/agy-settings-check.sh"
 launch_lib="$script_dir/lib/launch-run.sh"
 guard_lib="$script_dir/lib/agy-session-guard.sh"
-forbidden_paths_lib="$script_dir/lib/forbidden-paths.sh"
+untrusted_text_lib="$script_dir/lib/untrusted-text.sh"
+worktree_git_lib="$script_dir/lib/worktree-git.sh"
 
 usage() {
   cat >&2 <<'USAGE'
@@ -166,8 +167,11 @@ done
 # shellcheck source=lib/agy-session-guard.sh
 . "$guard_lib"
 # shellcheck source-path=SCRIPTDIR
-# shellcheck source=lib/forbidden-paths.sh
-. "$forbidden_paths_lib"
+# shellcheck source=lib/untrusted-text.sh
+. "$untrusted_text_lib"
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=lib/worktree-git.sh
+. "$worktree_git_lib"
 # Library messages name this launcher.
 # shellcheck disable=SC2034
 agy_settings_tag="agy-label-launch"
@@ -437,38 +441,26 @@ launch_issue() {
   # Git in a tree agy wrote: no hooks, no fsmonitor, no external diff, no
   # submodule recursion. Repository config lives in the base clone, outside
   # agy's write root.
-  wt_git() {
-    git -C "$wt" -c core.hooksPath=/dev/null -c core.fsmonitor=false \
-      -c core.untrackedCache=false -c diff.external= -c submodule.recurse=false \
-      -c core.quotepath=off "$@"
-  }
-  if [ -z "$(wt_git status --porcelain --untracked-files=all --ignore-submodules=all)" ]; then
+  if [ -z "$(worktree_git "$wt" status --porcelain --untracked-files=all --ignore-submodules=all)" ]; then
     log "#$n no changes made; worktree kept at $wt"
     record "$n" "$eid" no-change
     exit 0
   fi
-  wt_git add -A
-  wt_git diff --cached --name-only -z --no-renames >"$scratch/staged.z"
+  worktree_git "$wt" add -A
+  worktree_git "$wt" diff --cached --name-only -z --no-renames >"$scratch/staged.z"
   forbidden_re='(^|/)\.github(/|$)|(^|/)\.git(/|$)|(^|/)\.gitmodules$|(^|/)\.gitattributes$|(^|/)\.env|(^|/)\.agy-issue(/|$)|[Ss][Ee][Cc][Rr][Ee][Tt]|\.pem$|\.key$|\.p12$'
-  bad="$(forbidden_paths_matching_ere "$scratch/staged.z" "$forbidden_re")"
-  if [ -z "$bad" ] && [ -n "$forbidden_extra" ]; then
-    bad="$(forbidden_paths_matching_ere "$scratch/staged.z" "$forbidden_extra")"
-  fi
-  # A newline or other control character in a path could hide a match.
-  if [ -z "$bad" ] && forbidden_paths_have_control_chars "$scratch/staged.z"; then
-    bad="a path with a control character"
-  fi
+  bad="$(worktree_forbidden_paths "$scratch/staged.z" "$forbidden_re" "$forbidden_extra")"
   # A gitlink (nested repository) is never committed.
-  if [ -z "$bad" ] && wt_git ls-files -s | awk '$1 == "160000" { found = 1 } END { exit found ? 0 : 1 }'; then
+  if [ -z "$bad" ] && worktree_git "$wt" ls-files -s | awk '$1 == "160000" { found = 1 } END { exit found ? 0 : 1 }'; then
     bad="a nested repository (gitlink)"
   fi
   if [ -n "$bad" ]; then
-    wt_git reset -q
+    worktree_git "$wt" reset -q
     log "#$n refused: forbidden paths in the change ($(printf '%s' "$bad" | tr '\n' ' ')); worktree kept at $wt"
     record "$n" "$eid" refused-forbidden-paths
     exit 1
   fi
-  if ! wt_git -c commit.gpgsign=false -c user.name="$GIT_AUTHOR_NAME" -c user.email="$GIT_AUTHOR_EMAIL" \
+  if ! worktree_git "$wt" -c commit.gpgsign=false -c user.name="$GIT_AUTHOR_NAME" -c user.email="$GIT_AUTHOR_EMAIL" \
     commit -q --no-verify -m "Resolve #$n: $title" >>"$LOG" 2>&1; then
     log "#$n error: commit failed"
     record "$n" "$eid" error-commit
@@ -478,9 +470,9 @@ launch_issue() {
   {
     printf 'Closes #%s\n\n## Agent notes\n\n' "$n"
     if [ -s "$notes" ]; then
-      printf 'Reported by agy (untrusted text, shown as a code block):\n\n```text\n'
-      tr '`' "'" <"$notes" | sed -e 's/@/(at)/g'
-      printf '\n```\n'
+      printf 'Reported by agy (untrusted text, shown indented):\n\n'
+      tr '`' "'" <"$notes" | sed -e 's/@/(at)/g' | untrusted_text_indent
+      printf '\n'
     else
       printf -- '- Instruction files and skills opened: not reported.\n'
       printf -- '- Text ignored or in the way: not reported.\n'
@@ -491,7 +483,7 @@ launch_issue() {
 
   # The write token is only in the environment of these two commands.
   push_url="https://github.com/$REPO.git"
-  if ! GH_TOKEN="$(read_token "$WRITE_TOKEN_FILE")" GITHUB_TOKEN="" wt_git \
+  if ! GH_TOKEN="$(read_token "$WRITE_TOKEN_FILE")" GITHUB_TOKEN="" worktree_git "$wt" \
     -c credential.helper= -c 'credential.helper=!gh auth git-credential' \
     push -q --no-verify "$push_url" "refs/heads/$branch:refs/heads/$branch" >>"$LOG" 2>&1; then
     log "#$n error: push of $branch failed"
