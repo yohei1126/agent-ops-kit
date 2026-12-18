@@ -788,7 +788,7 @@ if [ "${EVENT_STREAM_EMIT:-}" = "1" ]; then
         emit_args[${#emit_args[@]}]="--model"
         emit_args[${#emit_args[@]}]="$emit_model"
       fi
-      event_emit model_check.posted "${emit_args[@]}"
+      event_emit model_check.posted "${emit_args[@]+"${emit_args[@]}"}"
     fi
   ) >/dev/null || true
 fi

@@ -115,7 +115,7 @@ case "$3" in
   short) hook_args=(--new-project -c) ;;
   no-new-project) hook_args=(-p x) ;;
 esac
-launch_run_prepare_args() { launch_run_args=("${hook_args[@]}"); }
+launch_run_prepare_args() { launch_run_args=("${hook_args[@]+"${hook_args[@]}"}"); }
 launch_run_start_and_wait
 SH
 for variant in good continue short no-new-project; do

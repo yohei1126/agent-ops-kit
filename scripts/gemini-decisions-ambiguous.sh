@@ -327,14 +327,14 @@ if [ "$cost_basis" = "paid" ] && [ -n "$cfg_price" ]; then
 fi
 
 common=(--argjson api_called true --arg visibility "$visibility" --arg key_tier "$key_tier" --arg model "$MODEL"
-  --argjson probability_yes "$p_yes" --argjson confidence "$conf" --argjson threshold "$cfg_threshold" "${proj_args[@]}")
+  --argjson probability_yes "$p_yes" --argjson confidence "$conf" --argjson threshold "$cfg_threshold" "${proj_args[@]+"${proj_args[@]}"}")
 
 below="$(python3 -c 'import sys; print("yes" if float(sys.argv[1]) < float(sys.argv[2]) else "no")' "$conf" "$cfg_threshold")"
 if [ "$below" = "yes" ]; then
-  finish ask-maintainer "confidence below threshold" "${common[@]}"
+  finish ask-maintainer "confidence below threshold" "${common[@]+"${common[@]}"}"
 fi
 yes="$(python3 -c 'import sys; print("yes" if float(sys.argv[1]) >= 0.5 else "no")' "$p_yes")"
 if [ "$yes" = "yes" ]; then
-  finish full "confident: the diff changes a public API surface" "${common[@]}"
+  finish full "confident: the diff changes a public API surface" "${common[@]+"${common[@]}"}"
 fi
-finish light "confident: the diff does not change a public API surface" "${common[@]}"
+finish light "confident: the diff does not change a public API surface" "${common[@]+"${common[@]}"}"
