@@ -11,8 +11,8 @@ carry lane lines.
 
 | Input | Where it comes from | What the tally reads |
 | --- | --- | --- |
-| Merged pull requests | `lane-tally.sh collect` (uses `gh`) | Number, body, merge time, closing Issue |
-| Issue body | Same command, one read per closing Issue | The recommended lane |
+| Merged pull requests | `lane-tally.sh collect` (uses `gh`) | Number, title, body, merge time, closing Issue |
+| Issue body | Same command, one read per linked Issue | The recommended lane |
 | Events | v1 NDJSON files from [the event stream](event-stream.md) | The actual lane and the outcome |
 | Aliases | Optional TSV file kept by the consumer | Maps free wording to lane ids |
 
@@ -32,6 +32,39 @@ the same file always gives the same rows.
    `Lane: <lane-id>` line in the pull request body; the last such line wins.
 3. A lane id is 1 to 64 characters of `[a-z0-9._:/-]`, compared without regard
    to letter case.
+
+## Issue links
+
+`collect` links each merged pull request to one Issue and reads that Issue
+for the recommended lane. Each collected record carries the link in `issue`
+and the kind of reference that made it in `issue_ref`:
+
+| `issue_ref` | Where the link comes from |
+| --- | --- |
+| `closing` | A closing reference reported by GitHub for this repository |
+| `body` | A `#N` reference in the pull request body, such as `Part of #N`, `Implements #N`, or `Refs #N` |
+| `title` | A `#N` reference in the pull request title, such as `(part of #N)` or `(#N)` |
+| `none` | No reference; `issue` is `null` and `issue_body` is empty |
+
+The kinds are tried in the order `closing`, then `body`, then `title`, and
+the first kind that finds a reference wins. When the chosen kind names
+several Issues, the lowest Issue number is used, the same rule as for
+several closing Issues. Records written before `issue_ref` existed are still
+read by `tally`, and `tally` output does not include `issue_ref`.
+
+These are not treated as references:
+
+- a reference to another repository, such as `owner/repo#N` or a full URL
+  to an Issue or pull request in another repository;
+- text inside an HTML tag, such as an anchor that a dependency update writes
+  for a pull request in another repository;
+- text in an inline code span or in a fenced code block;
+- a quoted line, that is, a line whose first non-blank character is `>`;
+- a number named as a pull request, such as `PR #N` or `pull request #N`.
+
+A closing reference counts only when it points at this repository. `gh pr
+list` reports that repository as `name` plus `owner.login`; a
+`nameWithOwner` value is accepted too.
 
 ## Verdicts
 
@@ -82,3 +115,6 @@ periodic lessons report needs.
 - Rows carry lane ids only. Free text from Issue or pull request bodies is never
   copied into the output.
 - With several closing Issues, the lowest number is read.
+- A body reference that names a pull request without saying so, such as
+  `Supersedes #N` where `#N` is a pull request, is read as an Issue link,
+  because Issues and pull requests share one number range.
