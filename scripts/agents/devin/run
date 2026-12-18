@@ -1,0 +1,380 @@
+#!/usr/bin/env bash
+# devin adapter. Runs the devin CLI locally with a minimal environment,
+# refuses cloud handoff on repositories that are not confirmed public, and
+# refuses on-demand or overage billing flags.
+#
+# Interface:
+#   scripts/agents/devin/run [--worktree <dir>] [--] [devin args...]
+#   scripts/agents/devin/run --help
+#
+# Safety properties:
+# - Secrets are stripped: devin runs under env -i with only PATH, HOME,
+#   TMPDIR, LANG, and TERM.
+# - The target worktree's repository visibility is checked before env -i,
+#   while caller credentials are still available. Only an exact PUBLIC
+#   answer for every github.com remote counts as public; every other
+#   answer or failure fails closed as not public.
+# - Cloud requests (--cloud, the cloud subcommand, or a /handoff prompt)
+#   are refused with exit 2 unless the repository is confirmed public.
+# - On-demand and overage flags are refused with exit 2 in every form.
+#
+# Exit codes: 0 ok, 2 usage or refusal (nothing started), otherwise the
+# devin exit code is propagated.
+{ set +x; } 2>/dev/null
+unset BASH_XTRACEFD
+set -euo pipefail
+umask 077
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/agents/devin/run [--worktree <dir>] [--] [devin args...]
+  scripts/agents/devin/run --help
+
+Run the devin CLI locally on the target worktree (default: the current
+directory). Arguments after the adapter options are passed to devin
+unchanged.
+
+Options:
+  --worktree <dir>  Target worktree (default: current directory; alias:
+                    --repo)
+  --                Treat all remaining arguments as devin arguments
+  -h, --help        Print this help and exit
+
+Local-only rule:
+  devin runs in local-only mode under env -i with only PATH, HOME,
+  TMPDIR, LANG, and TERM, so secret environment variables (GH_TOKEN,
+  GITHUB_TOKEN, *_API_KEY, and others) are stripped.
+
+Cloud handoff rule:
+  --cloud, the cloud subcommand, and a /handoff prompt are refused unless
+  every remote is a github.com repository that GitHub reports as exactly
+  PUBLIC. Any failed, timed-out, or unknown visibility check is treated as
+  not public (fail closed). Use local mode (without --cloud or /handoff).
+
+No-overage rule:
+  Any on-demand or overage flag (for example --on-demand, --ondemand,
+  --overage, --allow-overage, --enable-overage, --auto-reload) is refused;
+  on-demand or overage billing is not allowed.
+
+Environment:
+  DEVIN_CMD  binary name or path (default: devin)
+  DEVIN_VISIBILITY_TIMEOUT  visibility lookup bound in seconds, digits only
+                            (default: 20)
+
+Exit codes:
+  0  ok
+  2  usage, refusal, or guard failure (nothing is started)
+  other  devin's exit code, propagated
+EOF
+}
+
+die_usage() {
+  printf 'devin-run: %s\n' "$1" >&2
+  printf 'Try --help.\n' >&2
+  exit 2
+}
+
+lower() {
+  printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+}
+
+# is_overage_flag <arg>: true for any on-demand or overage flag, including
+# case variants and --flag=value forms.
+is_overage_flag() {
+  local low name
+  case "$1" in
+    -*) ;;
+    *) return 1 ;;
+  esac
+  low="$(lower "$1")"
+  low="${low#--}"
+  low="${low#-}"
+  name="${low%%=*}"
+  case "$name" in
+    *on-demand* | *on_demand* | *ondemand* | *overage* | *auto-reload*) return 0 ;;
+  esac
+  return 1
+}
+
+# is_cloud_flag <arg>: true for --cloud or --cloud=value.
+is_cloud_flag() {
+  local low
+  low="$(lower "$1")"
+  case "$low" in
+    --cloud | --cloud=*) return 0 ;;
+  esac
+  return 1
+}
+
+# contains_handoff <text>: true when /handoff appears as a word, case
+# insensitive.
+contains_handoff() {
+  awk -v text="$1" 'BEGIN {
+    haystack = tolower(text)
+    needle = "/handoff"
+    len = length(needle)
+    start = 1
+    while ((i = index(substr(haystack, start), needle)) > 0) {
+      pos = start + i - 1
+      before = (pos == 1) ? "" : substr(haystack, pos - 1, 1)
+      after = substr(haystack, pos + len, 1)
+      if (before !~ /[A-Za-z0-9_-]/ && after !~ /[A-Za-z0-9_-]/) exit 0
+      start = pos + 1
+    }
+    exit 1
+  }'
+}
+
+# repo_slug_from_url <url>: prints owner/name for a github.com remote url
+# (https, ssh://, or scp-style); false for any other host or shape.
+repo_slug_from_url() {
+  local url="$1"
+  local rest authority path owner name
+  case "$url" in
+    https://*) rest="${url#https://}" ;;
+    ssh://*) rest="${url#ssh://}" ;;
+    git@github.com:*) rest="github.com/${url#git@github.com:}" ;;
+    *) return 1 ;;
+  esac
+  case "$rest" in
+    */*) ;;
+    *) return 1 ;;
+  esac
+  authority="${rest%%/*}"
+  path="${rest#*/}"
+  [ "${authority##*@}" = "github.com" ] || return 1
+  path="${path%/}"
+  path="${path%.git}"
+  case "$path" in
+    */*/* | */ | /* | '') return 1 ;;
+    */*) ;;
+    *) return 1 ;;
+  esac
+  owner="${path%%/*}"
+  name="${path#*/}"
+  [[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || return 1
+  [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || return 1
+  printf '%s/%s\n' "$owner" "$name"
+}
+
+worktree_arg=""
+devin_args=()
+devin_argc=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --worktree | --repo)
+      [ "$#" -ge 2 ] || die_usage "missing value for $1"
+      [ -n "$2" ] || die_usage "empty value for $1"
+      worktree_arg="$2"
+      shift 2
+      ;;
+    --worktree=* | --repo=*)
+      worktree_arg="${1#*=}"
+      [ -n "$worktree_arg" ] || die_usage "empty value for ${1%%=*}"
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        devin_args[devin_argc]="$1"
+        devin_argc=$((devin_argc + 1))
+        shift
+      done
+      ;;
+    *)
+      while [ "$#" -gt 0 ]; do
+        devin_args[devin_argc]="$1"
+        devin_argc=$((devin_argc + 1))
+        shift
+      done
+      ;;
+  esac
+done
+
+visibility_timeout="${DEVIN_VISIBILITY_TIMEOUT:-20}"
+case "$visibility_timeout" in
+  '' | *[!0-9]*) die_usage "DEVIN_VISIBILITY_TIMEOUT must be digits: $visibility_timeout" ;;
+esac
+case "$visibility_timeout" in
+  *[!0]*) ;;
+  *) die_usage "DEVIN_VISIBILITY_TIMEOUT must be at least 1" ;;
+esac
+while [ "${visibility_timeout#0}" != "$visibility_timeout" ]; do
+  visibility_timeout="${visibility_timeout#0}"
+done
+
+cloud_requested=0
+first_positional_seen=0
+arg_index=0
+while [ "$arg_index" -lt "$devin_argc" ]; do
+  arg="${devin_args[$arg_index]}"
+  arg_index=$((arg_index + 1))
+  if is_overage_flag "$arg"; then
+    printf 'devin-run: %s is not allowed: on-demand or overage billing is not allowed\n' "$arg" >&2
+    exit 2
+  fi
+  if is_cloud_flag "$arg"; then
+    cloud_requested=1
+  fi
+  case "$arg" in
+    -*) ;;
+    *)
+      if [ "$first_positional_seen" = 0 ]; then
+        first_positional_seen=1
+        if [ "$(lower "$arg")" = "cloud" ]; then
+          cloud_requested=1
+        fi
+      fi
+      ;;
+  esac
+  if contains_handoff "$arg"; then
+    cloud_requested=1
+  fi
+done
+
+worktree="${worktree_arg:-$(pwd)}"
+
+timeout_cmd=""
+if timeout_abs="$(command -v timeout 2>/dev/null)"; then
+  timeout_cmd="$timeout_abs"
+elif gtimeout_abs="$(command -v gtimeout 2>/dev/null)"; then
+  timeout_cmd="$gtimeout_abs"
+fi
+
+gh_bin=""
+if gh_abs="$(command -v gh 2>/dev/null)"; then
+  gh_bin="$gh_abs"
+fi
+
+# lookup_visibility <slug>: prints the gh visibility answer, bounded by
+# timeout or gtimeout when present, else a background start and a kill.
+# Any failure returns non-zero and prints nothing.
+lookup_visibility() {
+  local slug="$1"
+  local vis_tmp vis_pid vis_waited vis_status vis_value
+  vis_tmp="$(mktemp "${TMPDIR:-/tmp}/devin-visibility.XXXXXX")" || return 1
+  if [ -n "$timeout_cmd" ]; then
+    if ! GH_PROMPT_DISABLED=1 GH_PAGER=cat "$timeout_cmd" "$visibility_timeout" \
+      "$gh_bin" repo view "$slug" --json visibility --jq .visibility \
+      </dev/null >"$vis_tmp" 2>/dev/null; then
+      rm -f -- "$vis_tmp"
+      return 1
+    fi
+  else
+    GH_PROMPT_DISABLED=1 GH_PAGER=cat \
+      "$gh_bin" repo view "$slug" --json visibility --jq .visibility \
+      </dev/null >"$vis_tmp" 2>/dev/null &
+    vis_pid=$!
+    vis_waited=0
+    while [ "$vis_waited" -lt "$visibility_timeout" ] && kill -0 "$vis_pid" 2>/dev/null; do
+      sleep 1
+      vis_waited=$((vis_waited + 1))
+    done
+    if kill -0 "$vis_pid" 2>/dev/null; then
+      kill "$vis_pid" 2>/dev/null || true
+      sleep 1
+      kill -9 "$vis_pid" 2>/dev/null || true
+    fi
+    vis_status=0
+    wait "$vis_pid" 2>/dev/null || vis_status=$?
+    if [ "$vis_status" -ne 0 ]; then
+      rm -f -- "$vis_tmp"
+      return 1
+    fi
+  fi
+  vis_value="$(cat "$vis_tmp" 2>/dev/null)" || {
+    rm -f -- "$vis_tmp"
+    return 1
+  }
+  rm -f -- "$vis_tmp"
+  printf '%s' "$vis_value"
+}
+
+# check_repo_visibility <worktree>: sets repo_public=1 only when every
+# fetch and push url of every remote is a github.com repository that GitHub
+# reports as exactly PUBLIC. Everything else fails closed.
+check_repo_visibility() {
+  local wt="$1"
+  local remotes remote urls url slug visibility
+  local seen
+
+  [ -n "$wt" ] && [ -d "$wt" ] || return 0
+  remotes="$(git -C "$wt" remote 2>/dev/null)" || return 0
+  [ -n "$remotes" ] || return 0
+  [ -n "$gh_bin" ] || return 0
+
+  seen=" "
+  while IFS= read -r remote; do
+    [ -n "$remote" ] || continue
+    urls="$(git -C "$wt" remote get-url --all "$remote" 2>/dev/null; git -C "$wt" remote get-url --push --all "$remote" 2>/dev/null)" ||
+      return 0
+    while IFS= read -r url; do
+      [ -n "$url" ] || continue
+      slug="$(repo_slug_from_url "$url")" || return 0
+      case "$seen" in
+        *" $slug "*) continue ;;
+      esac
+      seen="$seen$slug "
+      visibility="$(lookup_visibility "$slug")" || return 0
+      [ "$visibility" = "PUBLIC" ] || return 0
+    done <<EOF_URLS
+$urls
+EOF_URLS
+  done <<EOF_REMOTES
+$remotes
+EOF_REMOTES
+  [ "$seen" != " " ] || return 0
+  repo_public=1
+  return 0
+}
+
+repo_public=0
+check_repo_visibility "$worktree"
+
+cloud_refusal=0
+if [ "$cloud_requested" = 1 ] && [ "$repo_public" != 1 ]; then
+  cloud_refusal=1
+fi
+if [ "$cloud_refusal" = 1 ]; then
+  printf 'devin-run: the repository is not confirmed public (non-public or unknown); cloud hand-off (--cloud / /handoff) is refused, use local mode (without --cloud or /handoff)\n' >&2
+  exit 2
+fi
+
+devin_cmd="${DEVIN_CMD:-devin}"
+if ! devin_bin="$(command -v "$devin_cmd" 2>/dev/null)"; then
+  printf 'devin-run: devin binary not found: %s\n' "$devin_cmd" >&2
+  exit 127
+fi
+
+caller_home="${HOME:-/tmp}"
+child_tmp="${TMPDIR:-/tmp}"
+child_path="$(dirname "$devin_bin"):/usr/bin:/bin:/usr/sbin:/sbin"
+if node_abs="$(command -v node 2>/dev/null)"; then
+  child_path="$(dirname "$node_abs"):$child_path"
+fi
+
+adapter_status=0
+if [ "$devin_argc" -gt 0 ]; then
+  (cd "$worktree" && exec env -i \
+    "PATH=$child_path" \
+    "HOME=$caller_home" \
+    "TMPDIR=$child_tmp" \
+    "LANG=${LANG:-C.UTF-8}" \
+    "TERM=${TERM:-dumb}" \
+    "$devin_bin" "${devin_args[@]+"${devin_args[@]}"}") || adapter_status=$?
+else
+  (cd "$worktree" && exec env -i \
+    "PATH=$child_path" \
+    "HOME=$caller_home" \
+    "TMPDIR=$child_tmp" \
+    "LANG=${LANG:-C.UTF-8}" \
+    "TERM=${TERM:-dumb}" \
+    "$devin_bin") || adapter_status=$?
+fi
+exit "$adapter_status"

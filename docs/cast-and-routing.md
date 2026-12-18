@@ -91,7 +91,8 @@ a separate commander role:
 ## 2. Match each role and surface to the right workload
 
 Assign each job to the actor and device built to execute and supervise it
-safely (see [`tooling-and-cost.md`](tooling-and-cost.md) for cost-lane details):
+safely (see [`tooling-and-cost.md`](tooling-and-cost.md) for cost-lane details).
+For Devin adapter local-only, cloud, and no-overage rules, run `scripts/agents/devin/run --help`.
 
 1. **Grok Bot**: owns the operator UI, mobile-friendly orchestration, external
    connectors (mail, calendar, collaborative docs suite, task app), multi-bot

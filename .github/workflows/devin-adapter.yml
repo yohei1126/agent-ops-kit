@@ -1,0 +1,79 @@
+# Devin adapter workflow
+
+name: Devin adapter
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/devin-adapter.yml
+      - scripts/agents/devin/**
+      - scripts/tests/check_test_tmpdir.sh
+      - scripts/tests/test_devin_adapter.sh
+  pull_request:
+    paths:
+      - .github/workflows/devin-adapter.yml
+      - scripts/agents/devin/**
+      - scripts/tests/check_test_tmpdir.sh
+      - scripts/tests/test_devin_adapter.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: devin-adapter
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        run: |
+          for f in scripts/agents/devin/run scripts/tests/test_devin_adapter.sh; do
+            bash -n "$f"
+          done
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/agents/devin/run scripts/tests/test_devin_adapter.sh
+
+      - name: Run adapter tests
+        run: bash scripts/tests/test_devin_adapter.sh
+
+      - name: Check test temp dirs
+        run: bash scripts/tests/check_test_tmpdir.sh scripts/tests/test_devin_adapter.sh
+
+  macos:
+    name: devin-adapter-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: |
+          for f in scripts/agents/devin/run scripts/tests/test_devin_adapter.sh; do
+            /bin/bash -n "$f"
+          done
+
+      - name: Install shellcheck
+        run: |
+          if ! command -v shellcheck >/dev/null 2>&1; then
+            brew install shellcheck
+          fi
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/agents/devin/run scripts/tests/test_devin_adapter.sh
+
+      - name: Run adapter tests with bash 3.2
+        run: /bin/bash scripts/tests/test_devin_adapter.sh
+
+      - name: Check test temp dirs
+        run: bash scripts/tests/check_test_tmpdir.sh scripts/tests/test_devin_adapter.sh
