@@ -53,6 +53,8 @@ These always run.
 | `format` | the package manager runs `scripts.format:check` | The script is missing or exits non-zero |
 | `test` | the package manager runs `scripts.test` | The script is missing or any test fails |
 
+Dependency licenses: see `scripts/license-check.sh --help`.
+
 The static stages run in one job and each runs even after an earlier one fails,
 so one run lists every failure. `lint` and `format:check` are deliberate project
 contracts: a consumer can use ESLint, Prettier, Biome, or another pinned local tool.
