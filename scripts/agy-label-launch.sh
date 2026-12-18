@@ -489,6 +489,15 @@ launch_issue() {
     printf '\nDraft opened by the label launcher. Run %s, %s seconds. The maintainer reviews it and decides; the launcher never marks it ready or merges it.\n' "$run_id" "$secs"
   } >"$run_dir/pr-body.md"
 
+  # Block draft PRs that claim tests passed without a fresh passing receipt
+  # on the committed head SHA and worktree cwd.
+  fresh_out=""
+  if ! fresh_out="$("$script_dir/dev-loop-gate.sh" --check fresh-receipt --repo "$wt" --body-file "$run_dir/pr-body.md" 2>&1)"; then
+    log "#$n refused: fresh-receipt check failed ($(printf '%s' "$fresh_out" | tr '\n' ' '))"
+    record "$n" "$eid" refused-fresh-receipt
+    exit 1
+  fi
+
   # The write token is only in the environment of these two commands.
   push_url="https://github.com/$REPO.git"
   if ! GH_TOKEN="$(read_token "$WRITE_TOKEN_FILE")" GITHUB_TOKEN="" wt_git \

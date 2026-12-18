@@ -1,0 +1,202 @@
+[
+  {
+    "number": 101,
+    "title": "No reference in the title",
+    "body": "Part of #201\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-01T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 102,
+    "title": "No reference in the title",
+    "body": "Implements #202\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-02T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 103,
+    "title": "No reference in the title",
+    "body": "Refs #203\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-03T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 104,
+    "title": "(part of #204)",
+    "body": "No Issue reference here.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-04T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 105,
+    "title": "(#205)",
+    "body": "No Issue reference here.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-05T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 106,
+    "title": "No reference in the title",
+    "body": "Part of #999\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-06T10:00:00Z",
+    "closingIssuesReferences": [
+      {
+        "number": 206
+      }
+    ]
+  },
+  {
+    "number": 107,
+    "title": "Implements #999",
+    "body": "Part of #207\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-07T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 108,
+    "title": "No reference in the title",
+    "body": "Part of #209 and refs #208\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-08T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 109,
+    "title": "Implements #211, part of #210",
+    "body": "No Issue reference here.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-09T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 110,
+    "title": "No linked Issue",
+    "body": "See other/repo#301.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-10T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 111,
+    "title": "No linked Issue",
+    "body": "See https://github.com/other/repo/issues/302 and https://github.com/other/repo/issues/302#302.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-11T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 112,
+    "title": "No linked Issue",
+    "body": "Inline code `#303` is not a reference.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-12T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 113,
+    "title": "No linked Issue",
+    "body": "Before.\n\n```\n#304\n```\n\nAfter.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-13T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 114,
+    "title": "No linked Issue",
+    "body": "Before.\n\n> Refs #305\n\nAfter.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-14T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 115,
+    "title": "No linked Issue",
+    "body": "<a href=\"https://github.com/other/repo/pull/306\">#306</a>\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-15T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 116,
+    "title": "No linked Issue",
+    "body": "PR #307 and pull request #308 are pull requests.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-16T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 117,
+    "title": null,
+    "body": "There is no reference here.\n\nLane: refs-lane\n",
+    "mergedAt": "2026-02-17T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 118,
+    "title": "No linked Issue",
+    "body": "Before.\n\n~~~\nRefs #309\n~~~\n\nAfter.\n",
+    "mergedAt": "2026-02-18T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 119,
+    "title": "No linked Issue",
+    "body": "Double backticks ``code #310`` are not a reference.\n",
+    "mergedAt": "2026-02-19T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 120,
+    "title": "No linked Issue",
+    "body": "  > indented quote Refs #311\n\nAfter.\n",
+    "mergedAt": "2026-02-20T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 121,
+    "title": "No linked Issue",
+    "body": "See [other/repo#312](https://github.com/other/repo/issues/312) and GH-313.\n",
+    "mergedAt": "2026-02-21T10:00:00Z",
+    "closingIssuesReferences": []
+  },
+  {
+    "number": 122,
+    "title": "Same-repository closing reference in the gh shape",
+    "body": "Closes #205\n",
+    "mergedAt": "2026-02-22T10:00:00Z",
+    "closingIssuesReferences": [
+      {
+        "id": "I_x",
+        "number": 205,
+        "repository": {
+          "id": "R_x",
+          "name": "example-repo",
+          "owner": {
+            "id": "U_x",
+            "login": "example-owner"
+          }
+        },
+        "url": "https://github.com/example-owner/example-repo/issues/205"
+      }
+    ]
+  },
+  {
+    "number": 123,
+    "title": "Closing reference in another repository",
+    "body": "No Issue reference here.\n",
+    "mergedAt": "2026-02-23T10:00:00Z",
+    "closingIssuesReferences": [
+      {
+        "id": "I_y",
+        "number": 206,
+        "repository": {
+          "id": "R_y",
+          "name": "other-repo",
+          "owner": {
+            "id": "U_y",
+            "login": "other"
+          }
+        },
+        "url": "https://github.com/other/other-repo/issues/206"
+      }
+    ]
+  },
+  {
+    "number": 124,
+    "title": "Refs #207 in the title",
+    "body": "No Issue reference here.\n",
+    "mergedAt": "2026-02-24T10:00:00Z",
+    "closingIssuesReferences": []
+  }
+]

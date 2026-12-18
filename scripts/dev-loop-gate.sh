@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git line-cap npm-ci node-pin license-allowlist docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene"
+implemented_check_ids="agent-git line-cap npm-ci node-pin license-allowlist docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene fresh-receipt"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -59,8 +59,10 @@ usage() {
     '                   characters. Env: DEV_LOOP_EXPECT_HEAD.' \
     '  --issue-file <path> With --check loop-intake: Issue body file to check.' \
     '                   Exits 1 on any FAIL, with or without --strict.' \
-    '  --body-file <path>  With --check instruction-hygiene: pull request body file.' \
-    '                   Needs three labeled lines with real text; exits 1 on any FAIL.' \
+    '  --body-file <path>  With --check instruction-hygiene or fresh-receipt: pull' \
+    '                   request body or agent report file; exits 1 on any FAIL.' \
+    '  --receipt-file <path> With --check fresh-receipt: test receipt JSONL path.' \
+    '  --cwd <dir>      With --check fresh-receipt: expected working directory.' \
     '  -h, --help       Show this help.' \
     '' \
     'Review gates (fail closed: any FAIL exits 1, with or without --strict):' \
@@ -68,6 +70,7 @@ usage() {
     '  --check review-citations --help' \
     '  --check model-check-fresh --help' \
     '  --check checkable-pr --help' \
+    '  --check fresh-receipt --help' \
     '                   Flags, rows, accepted forms, and exit codes.' \
     '' \
     'agent-git check (only with --check agent-git):' \
@@ -109,7 +112,7 @@ usage() {
     'Exit codes: 0 pass or advisory, 1 strict failure, a hard preflight' \
     'miss (G1, npm-ci, node-pin, including --check npm-ci and' \
     '--check node-pin), or a FAIL from review-ready, review-citations,' \
-    'model-check-fresh, loop-intake, checkable-pr, instruction-hygiene, or license-allowlist, 2 usage or config error, 3 required' \
+    'model-check-fresh, loop-intake, checkable-pr, instruction-hygiene, license-allowlist, or fresh-receipt, 2 usage or config error, 3 required' \
     'command missing or gh read failure.'
 }
 
@@ -143,6 +146,10 @@ issue_file_arg=""
 have_issue_file_flag=0
 body_file_arg=""
 have_body_file_flag=0
+receipt_file_arg=""
+have_receipt_file_flag=0
+cwd_arg=""
+have_cwd_flag=0
 want_help=0
 
 deploy_hash_url=""
@@ -578,6 +585,42 @@ while [ $# -gt 0 ]; do
       have_body_file_flag=1
       shift
       ;;
+    --receipt-file)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        printf 'dev-loop-gate: --receipt-file needs a path\n' >&2
+        exit 2
+      fi
+      receipt_file_arg="$2"
+      have_receipt_file_flag=1
+      shift 2
+      ;;
+    --receipt-file=*)
+      receipt_file_arg="${1#--receipt-file=}"
+      if [ -z "$receipt_file_arg" ]; then
+        printf 'dev-loop-gate: --receipt-file needs a path\n' >&2
+        exit 2
+      fi
+      have_receipt_file_flag=1
+      shift
+      ;;
+    --cwd)
+      if [ $# -lt 2 ] || [ -z "$2" ]; then
+        printf 'dev-loop-gate: --cwd needs a directory\n' >&2
+        exit 2
+      fi
+      cwd_arg="$2"
+      have_cwd_flag=1
+      shift 2
+      ;;
+    --cwd=*)
+      cwd_arg="${1#--cwd=}"
+      if [ -z "$cwd_arg" ]; then
+        printf 'dev-loop-gate: --cwd needs a directory\n' >&2
+        exit 2
+      fi
+      have_cwd_flag=1
+      shift
+      ;;
     -h|--help)
       want_help=1
       shift
@@ -601,6 +644,8 @@ if [ "$want_help" = 1 ]; then
   . "$script_dir/lib/model-check-fresh.sh"
   # shellcheck source=scripts/lib/checkable-pr.sh
   . "$script_dir/lib/checkable-pr.sh"
+  # shellcheck source=scripts/lib/fresh-receipt.sh
+  . "$script_dir/lib/fresh-receipt.sh"
   case "$check_id" in
     review-ready)
       usage_review_ready
@@ -616,6 +661,9 @@ if [ "$want_help" = 1 ]; then
       ;;
     checkable-pr)
       usage_checkable_pr
+      ;;
+    fresh-receipt)
+      usage_fresh_receipt
       ;;
     *)
       usage
@@ -670,8 +718,15 @@ if [ "$have_issue_file_flag" = 1 ]; then
 fi
 
 if [ "$have_body_file_flag" = 1 ]; then
-  if [ "$have_check" = 0 ] || [ "$check_id" != "instruction-hygiene" ]; then
-    printf 'dev-loop-gate: --body-file needs --check instruction-hygiene\n' >&2
+  if [ "$have_check" = 0 ] || { [ "$check_id" != "instruction-hygiene" ] && [ "$check_id" != "fresh-receipt" ]; }; then
+    printf 'dev-loop-gate: --body-file needs --check instruction-hygiene or fresh-receipt\n' >&2
+    exit 2
+  fi
+fi
+
+if [ "$have_receipt_file_flag" = 1 ] || [ "$have_cwd_flag" = 1 ]; then
+  if [ "$have_check" = 0 ] || [ "$check_id" != "fresh-receipt" ]; then
+    printf 'dev-loop-gate: --receipt-file and --cwd need --check fresh-receipt\n' >&2
     exit 2
   fi
 fi
@@ -679,9 +734,9 @@ fi
 if [ "$pr_flags_used" = 1 ]; then
   case "$check_id" in
     pr-state | review-ready | model-check-fresh | checkable-pr) ;;
-    review-citations)
+    review-citations | fresh-receipt)
       if [ "$have_pr_flag" = 1 ] || [ "$have_gh_repo_flag" = 1 ]; then
-        printf 'dev-loop-gate: review-citations takes --expect-head, not --pr or --gh-repo\n' >&2
+        printf 'dev-loop-gate: %s takes --expect-head, not --pr or --gh-repo\n' "$check_id" >&2
         exit 2
       fi
       ;;
@@ -772,6 +827,8 @@ row() { printf '%-4s %-30s %-6s %s\n' "$1" "$2" "$3" "$4"; }
 . "$script_dir/lib/instruction-hygiene.sh"
 # shellcheck source=scripts/lib/child-env.sh
 . "$script_dir/lib/child-env.sh"
+# shellcheck source=scripts/lib/fresh-receipt.sh
+. "$script_dir/lib/fresh-receipt.sh"
 
 run_table() {
   local status=0 any_fail=0
@@ -1345,6 +1402,10 @@ case "$check_id" in
     ;;
   instruction-hygiene)
     run_instruction_hygiene
+    exit $?
+    ;;
+  fresh-receipt)
+    run_fresh_receipt
     exit $?
     ;;
   child-env)

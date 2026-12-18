@@ -1,6 +1,7 @@
 [
   {
     "number": 12,
+    "title": "Pull request 12",
     "body": "## Summary\n\nLane: coding-lane-a\n",
     "mergedAt": "2026-02-09T10:00:00Z",
     "closingIssuesReferences": [
@@ -10,12 +11,14 @@
   },
   {
     "number": 40,
+    "title": "Pull request 40",
     "body": "merged before the window",
     "mergedAt": "2026-01-05T10:00:00Z",
     "closingIssuesReferences": [{"number": 7}]
   },
   {
     "number": 9,
+    "title": "Pull request 9",
     "body": null,
     "mergedAt": "2026-02-02T10:00:00Z",
     "closingIssuesReferences": []

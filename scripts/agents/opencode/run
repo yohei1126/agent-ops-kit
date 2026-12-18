@@ -1,0 +1,247 @@
+#!/usr/bin/env bash
+# Minimal OpenCode launcher. Free-tier models run only on public repositories.
+# A model is free-tier when its id ends in :free, or when the agent config
+# lists it in free_models for an agent that uses the opencode adapter. For a
+# free-tier model every fetch and push url of every remote of the worktree
+# must be a github.com repository that the shared visibility helper confirms
+# as exactly PUBLIC; any missing, unparsable, unknown, non-public, or failed
+# answer refuses with exit 2 and starts nothing. A non-free model skips the
+# repository visibility gate.
+#
+# Interface:
+#   scripts/agents/opencode/run --model <id> --worktree <path>
+#       [-- <opencode args>]
+#   scripts/agents/opencode/run <id> <path> [-- <opencode args>]
+#   scripts/agents/opencode/run --help
+#
+# When allowed, the launcher runs opencode from the worktree under env -i
+# with a minimal environment: no caller secret or configuration variable is
+# passed through.
+set -euo pipefail
+
+adapter_dir="$(cd "$(dirname "$0")" && pwd -P)"
+kit_dir="$(cd "$adapter_dir/../.." && pwd -P)"
+visibility_lib="$kit_dir/lib/repo-visibility.sh"
+
+if [ ! -r "$visibility_lib" ]; then
+  printf 'opencode-run: missing visibility helper: %s\n' "$visibility_lib" >&2
+  exit 127
+fi
+# shellcheck source-path=SCRIPTDIR
+# shellcheck source=../../lib/repo-visibility.sh
+. "$visibility_lib"
+
+usage() {
+  cat <<'EOF'
+Usage:
+  scripts/agents/opencode/run --model <id> --worktree <path>
+    [-- <opencode args>]
+  scripts/agents/opencode/run <id> <path> [-- <opencode args>]
+  scripts/agents/opencode/run --help
+
+Options:
+  --model <id>       Model id to run (required)
+  --worktree <path>  Git worktree to inspect and run in (required)
+  -h | --help        Print this help and exit
+
+Free-tier models:
+  A model is free-tier when its id ends in :free, or when the agent config
+  (AGENT_OPS_KIT_CONFIG, default $HOME/.config/agent-ops-kit/agents.json)
+  lists it in free_models for an agent that uses the opencode adapter.
+  A free-tier model runs only when every remote of the worktree is on
+  github.com and GitHub reports each repository as exactly PUBLIC; any
+  other answer exits 2 and starts nothing. Use a non-free (paid) lane such
+  as the Command Code Pro lane for a repository that is not confirmed
+  public. A non-free model skips the repository visibility gate.
+
+Environment:
+  OPENCODE_CMD             OpenCode binary name or path (default: opencode)
+  AGENT_OPS_KIT_CONFIG     Agent config path
+  REPO_VISIBILITY_TIMEOUT  Visibility lookup timeout seconds (default: 30)
+
+Exit codes:
+  0    ok
+  2    usage, validation, or refusal (nothing is started)
+  127  the opencode binary or visibility helper is missing
+EOF
+}
+
+die_usage() {
+  printf 'opencode-run: %s\n' "$1" >&2
+  printf 'Try --help.\n' >&2
+  exit 2
+}
+
+refuse_free_model() {
+  printf 'opencode-run: the repository is not confirmed public (%s); the free model is refused: %s\n' "$1" "$model" >&2
+  printf 'opencode-run: use a non-free (paid) lane such as the Command Code Pro lane instead\n' >&2
+  exit 2
+}
+
+# free_model_listed <id>: true when the agent config lists the id as a free
+# model on an agent that uses the opencode adapter. A missing or invalid
+# config, a missing jq, or no match is false.
+free_model_listed() {
+  local want="$1"
+  local cfg_path listed line
+  command -v jq >/dev/null 2>&1 || return 1
+  [ -r "$kit_dir/lib/agent-config.sh" ] || return 1
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=../../lib/agent-config.sh
+  . "$kit_dir/lib/agent-config.sh"
+  cfg_path="$(agent_config_path)"
+  [ -f "$cfg_path" ] || return 1
+  agent_config_load "$cfg_path" || return 1
+  listed="$(agent_config_adapter_free_models opencode)" || return 1
+  while IFS= read -r line; do
+    if [ -n "$line" ] && [ "$line" = "$want" ]; then
+      return 0
+    fi
+  done <<EOF
+$listed
+EOF
+  return 1
+}
+
+# require_public_repo <worktree>: fails closed. Every fetch and push url of
+# every remote must be a github.com repository that GitHub reports as
+# exactly PUBLIC; anything missing, unparsable, or unknown refuses.
+require_public_repo() {
+  local wt="${1:-}"
+  local remote url slug seen
+  local remotes urls
+  seen=" "
+  if [ -z "$wt" ] || [ ! -d "$wt" ]; then
+    refuse_free_model "no worktree to inspect"
+  fi
+  remotes="$(git -C "$wt" remote 2>/dev/null)" || refuse_free_model "not a git worktree"
+  [ -n "$remotes" ] || refuse_free_model "the worktree has no remote"
+  while IFS= read -r remote; do
+    [ -n "$remote" ] || continue
+    urls="$(git -C "$wt" remote get-url --all "$remote" 2>/dev/null; git -C "$wt" remote get-url --push --all "$remote" 2>/dev/null)" ||
+      refuse_free_model "a remote url could not be read"
+    while IFS= read -r url; do
+      [ -n "$url" ] || continue
+      slug="$(repo_slug_from_url "$url")" || refuse_free_model "a remote is not a github.com repository"
+      case "$seen" in
+        *" $slug "*) continue ;;
+      esac
+      seen="$seen$slug "
+      if ! repo_visibility_is_public "$slug"; then
+        refuse_free_model "$slug is not confirmed PUBLIC"
+      fi
+    done <<EOF_URLS
+$urls
+EOF_URLS
+  done <<EOF_REMOTES
+$remotes
+EOF_REMOTES
+  [ "$seen" != " " ] || refuse_free_model "no remote url found"
+}
+
+model=""
+worktree=""
+opencode_args=()
+argument_count=0
+
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --model)
+      [ "$#" -ge 2 ] || die_usage "missing value for --model"
+      model="$2"
+      shift 2
+      ;;
+    --worktree)
+      [ "$#" -ge 2 ] || die_usage "missing value for --worktree"
+      worktree="$2"
+      shift 2
+      ;;
+    --model=*)
+      model="${1#--model=}"
+      shift
+      ;;
+    --worktree=*)
+      worktree="${1#--worktree=}"
+      shift
+      ;;
+    -h | --help)
+      usage
+      exit 0
+      ;;
+    --)
+      shift
+      while [ "$#" -gt 0 ]; do
+        opencode_args[argument_count]="$1"
+        argument_count=$((argument_count + 1))
+        shift
+      done
+      ;;
+    -?*)
+      die_usage "unknown flag: $1"
+      ;;
+    *)
+      if [ -z "$model" ]; then
+        model="$1"
+      elif [ -z "$worktree" ]; then
+        worktree="$1"
+      else
+        opencode_args[argument_count]="$1"
+        argument_count=$((argument_count + 1))
+      fi
+      shift
+      ;;
+  esac
+done
+
+[ -n "$model" ] || die_usage "missing model"
+
+free_model=0
+case "$model" in
+  *:free) free_model=1 ;;
+  *)
+    if free_model_listed "$model"; then
+      free_model=1
+    fi
+    ;;
+esac
+
+if [ "$free_model" = 1 ]; then
+  require_public_repo "$worktree"
+else
+  [ -n "$worktree" ] || die_usage "missing worktree"
+  if [ ! -d "$worktree" ]; then
+    die_usage "worktree does not exist: $worktree"
+  fi
+  if [ -L "$worktree" ]; then
+    die_usage "worktree is a symlink: $worktree"
+  fi
+  if ! git -C "$worktree" rev-parse --show-toplevel >/dev/null 2>&1; then
+    die_usage "not a git worktree: $worktree"
+  fi
+fi
+
+worktree_dir="$(cd "$worktree" && pwd -P)" || die_usage "cannot enter worktree: $worktree"
+
+opencode_cmd="${OPENCODE_CMD:-${OPENCODE_BIN:-opencode}}"
+if ! opencode_bin="$(command -v "$opencode_cmd" 2>/dev/null)"; then
+  printf 'opencode-run: opencode binary not found: %s\n' "$opencode_cmd" >&2
+  exit 127
+fi
+child_path="$(dirname "$opencode_bin"):/usr/bin:/bin:/usr/sbin:/sbin"
+if node_bin="$(command -v node 2>/dev/null)"; then
+  child_path="$(dirname "$node_bin"):$child_path"
+fi
+child_home="/"
+if [ -n "${HOME:-}" ] && [ -d "$HOME" ]; then
+  child_home="$HOME"
+fi
+
+cd "$worktree_dir"
+exec env -i \
+  "PATH=$child_path" \
+  "HOME=$child_home" \
+  "TMPDIR=${TMPDIR:-/tmp}" \
+  "LANG=${LANG:-C.UTF-8}" \
+  "TERM=dumb" \
+  "$opencode_bin" run --model "$model" \
+  ${opencode_args[@]+"${opencode_args[@]}"}
