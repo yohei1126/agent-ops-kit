@@ -161,7 +161,7 @@ case "$stage" in
     if [ -n "$components" ]; then
       args+=(--component "$components")
     fi
-    run_stage setup "${args[@]}" || fail=1
+    run_stage setup "${args[@]+"${args[@]}"}" || fail=1
     if [ "$fail" -eq 0 ]; then
       run_stage setup-default rustup default "${toolchain:-stable}" || fail=1
     fi
@@ -229,7 +229,7 @@ case "$stage" in
     args+=(${feature_args[@]+"${feature_args[@]}"})
     # Any non-zero exit fails: missed mutants (2), timeouts (3), or a failing
     # baseline (4) all mean the tests do not pin the behavior.
-    run_stage mutants "${args[@]}" || fail=1
+    run_stage mutants "${args[@]+"${args[@]}"}" || fail=1
     ;;
   verdict)
     if [ -n "$summary" ]; then

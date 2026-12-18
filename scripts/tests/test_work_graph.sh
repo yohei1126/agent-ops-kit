@@ -438,7 +438,7 @@ patterns=(
   'gh issue[[:space:]]+(comment|close|edit|delete|lock|transfer)'
   'gh (pr|issue)[[:space:]]+create'
 )
-for pattern in "${patterns[@]}"; do
+for pattern in "${patterns[@]+"${patterns[@]}"}"; do
   if grep -Eq -- "$pattern" "$check"; then
     bad "read-only: forbidden form absent: $pattern" "found in the script"
   else

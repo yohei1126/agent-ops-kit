@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+items=(one two)
+other=()
+printf '%s\n' "${items[@]}"
+printf '%s\n' "${other[*]}"
+printf '%s\n' "${items[@]+"${items[@]}"}"
+printf '%s\n' "${#items[@]}"
+# commented "${commented[@]}" is ignored

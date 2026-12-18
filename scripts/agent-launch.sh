@@ -493,7 +493,7 @@ label="$(agent_config_label "$selected_agent" "$model_name")"
 if [ "$mode" = "$agent_config_handoff_mode" ]; then
   task_issue="$script_dir/agent-task-issue.sh"
   if [ "${#adapter_args[@]}" -gt 0 ]; then
-    for arg in "${adapter_args[@]}"; do
+    for arg in "${adapter_args[@]+"${adapter_args[@]}"}"; do
       case "$arg" in
         --agent | --agent=* | --model | --model=*)
           usage_error "$arg comes from the config for a hand-off entry; do not pass it after --"
@@ -508,7 +508,7 @@ if [ "$mode" = "$agent_config_handoff_mode" ]; then
   fi
   command_args=("$task_issue" --agent "$adapter" --model "$model_text")
   if [ "${#adapter_args[@]}" -gt 0 ]; then
-    for arg in "${adapter_args[@]}"; do
+    for arg in "${adapter_args[@]+"${adapter_args[@]}"}"; do
       command_args[${#command_args[@]}]="$arg"
     done
   fi
@@ -527,7 +527,7 @@ if [ "$mode" = "$agent_config_handoff_mode" ]; then
       fi
     fi
     printf 'COMMAND='
-    printf '%q ' "${command_args[@]}"
+    printf '%q ' "${command_args[@]+"${command_args[@]}"}"
     printf '\n'
     exit 0
   fi
@@ -540,7 +540,7 @@ if [ "$mode" = "$agent_config_handoff_mode" ]; then
     printf 'agent-launch: missing executable %s\n' "$task_issue" >&2
     exit 1
   fi
-  exec "${command_args[@]}"
+  exec "${command_args[@]+"${command_args[@]}"}"
 fi
 
 # A lane with a preflight (review lanes) is fail-closed: the adapter starts,
@@ -585,7 +585,7 @@ command_args[${#command_args[@]}]="--model"
 command_args[${#command_args[@]}]="$model"
 command_args[${#command_args[@]}]="--"
 if [ "${#adapter_args[@]}" -gt 0 ]; then
-  for arg in "${adapter_args[@]}"; do
+  for arg in "${adapter_args[@]+"${adapter_args[@]}"}"; do
     command_args[${#command_args[@]}]="$arg"
   done
 fi
@@ -603,7 +603,7 @@ if [ "$dry_run" = 1 ]; then
     printf 'EVIDENCE=%s\n' "$AGENT_LAUNCH_EVIDENCE"
   fi
   printf 'COMMAND='
-  printf '%q ' "${command_args[@]}"
+  printf '%q ' "${command_args[@]+"${command_args[@]}"}"
   printf '\n'
   exit 0
 fi
@@ -616,4 +616,4 @@ if [ "${EVENT_STREAM_EMIT:-}" = "1" ] && [ -r "$emit_lib" ]; then
     --agent "$selected_agent" --model "$model"
 fi
 
-exec "${command_args[@]}"
+exec "${command_args[@]+"${command_args[@]}"}"

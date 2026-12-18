@@ -156,7 +156,7 @@ case "$stage" in
     if [ -n "$with_mutmut" ]; then
       pkgs+=("mutmut==$with_mutmut")
     fi
-    run_stage install-tools python -m pip install "${pkgs[@]}" || fail=1
+    run_stage install-tools python -m pip install "${pkgs[@]+"${pkgs[@]}"}" || fail=1
     if [ "$fail" -eq 0 ] && [ -n "$requirements" ]; then
       run_stage install-requirements python -m pip install -r "$requirements" || fail=1
     fi
@@ -180,7 +180,7 @@ case "$stage" in
       args+=(--strict)
     fi
     args+=("$mypy_target")
-    run_stage typecheck "${args[@]}" || fail=1
+    run_stage typecheck "${args[@]+"${args[@]}"}" || fail=1
     ;;
   test)
     run_stage test pytest || fail=1
@@ -204,7 +204,7 @@ case "$stage" in
     if [ -n "$mutants_paths" ]; then
       args+=(--paths-to-mutate "$mutants_paths")
     fi
-    run_stage mutants "${args[@]}" || fail=1
+    run_stage mutants "${args[@]+"${args[@]}"}" || fail=1
     # A mutmut exit code can miss survivors depending on the version, so the
     # result list is checked as well: anything not killed fails the stage.
     if [ "$fail" -eq 0 ]; then

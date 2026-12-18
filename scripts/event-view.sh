@@ -140,7 +140,7 @@ if [ "${#files[@]}" -eq 0 ]; then
   files=("$default_file")
 fi
 
-for f in "${files[@]}"; do
+for f in "${files[@]+"${files[@]}"}"; do
   if [ "$f" != "-" ]; then
     if [ ! -f "$f" ] || [ ! -r "$f" ]; then
       printf '%s: cannot read input file: %s\n' "$script" "$f" >&2
@@ -367,7 +367,7 @@ if ! output="$(jq -s -r \
   --arg now "$now_epoch" \
   --arg stale "$stale_seconds" \
   --arg recent "$recent_limit" \
-  "$jq_program" "${files[@]}" 2>/dev/null)"; then
+  "$jq_program" "${files[@]+"${files[@]}"}" 2>/dev/null)"; then
   printf '%s: invalid NDJSON input\n' "$script" >&2
   exit 1
 fi

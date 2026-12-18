@@ -168,7 +168,7 @@ EOF
       fail=1
     else
       fmt_rc=0
-      fmt_out="$(gofmt -l "${files[@]}" 2>&1)" || fmt_rc=$?
+      fmt_out="$(gofmt -l "${files[@]+"${files[@]}"}" 2>&1)" || fmt_rc=$?
       if [ "$fmt_rc" -ne 0 ]; then
         [ -z "$fmt_out" ] || printf '%s\n' "$fmt_out" >&2
         record FAIL fmt "gofmt failed (exit $fmt_rc)"
@@ -269,9 +269,9 @@ EOF
     fi
     args+=(./...)
     mutants_rc=0
-    (cd "$dir" && "${args[@]}") || mutants_rc=$?
+    (cd "$dir" && "${args[@]+"${args[@]}"}") || mutants_rc=$?
     if [ "$mutants_rc" -eq 0 ]; then
-      record PASS mutants "${args[*]}"
+      record PASS mutants "${args[*]+"${args[*]}"}"
     else
       case "$mutants_rc" in
         1) meaning="gremlins could not run" ;;
@@ -283,7 +283,7 @@ EOF
         130) meaning="the run was interrupted" ;;
         *) meaning="mutation testing failed" ;;
       esac
-      record FAIL mutants "${args[*]} (exit $mutants_rc: $meaning)"
+      record FAIL mutants "${args[*]+"${args[*]}"} (exit $mutants_rc: $meaning)"
       fail=1
     fi
     ;;

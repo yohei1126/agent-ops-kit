@@ -163,10 +163,10 @@ literal_args=(--title 'a b' '' -x -- '$(printf PWNED)' '*' "tab	in")
 # Rows: one function per launcher surface. Each sets up its own command.
 row_issue_bot() {
   run_case "$BASH" "$scripts/agent-launch.sh" --config "$example_config" \
-    --lane coding --as bot --agent agy-subscription --dry-run -- "${literal_args[@]}"
+    --lane coding --as bot --agent agy-subscription --dry-run -- "${literal_args[@]+"${literal_args[@]}"}"
   expect_status "issue hand-off (bot): dry-run exits 0" 0
   if parse_field COMMAND; then
-    expect_tail "issue hand-off (bot): args after -- arrive literally" "${literal_args[@]}"
+    expect_tail "issue hand-off (bot): args after -- arrive literally" "${literal_args[@]+"${literal_args[@]}"}"
   else
     bad "issue hand-off (bot)" "no COMMAND= line"
   fi
@@ -174,10 +174,10 @@ row_issue_bot() {
 
 row_issue_maintainer() {
   run_case "$BASH" "$scripts/agent-launch.sh" --config "$example_config" \
-    --lane coding --as maintainer --agent agy-subscription --dry-run -- "${literal_args[@]}"
+    --lane coding --as maintainer --agent agy-subscription --dry-run -- "${literal_args[@]+"${literal_args[@]}"}"
   expect_status "issue hand-off (maintainer): dry-run exits 0" 0
   if parse_field COMMAND; then
-    expect_tail "issue hand-off (maintainer): args after -- arrive literally" "${literal_args[@]}"
+    expect_tail "issue hand-off (maintainer): args after -- arrive literally" "${literal_args[@]+"${literal_args[@]}"}"
   else
     bad "issue hand-off (maintainer)" "no COMMAND= line"
   fi
@@ -293,9 +293,9 @@ row_broken_stub() {
 echo "COMMAND=tool $*"
 SH
   chmod +x "$broken"
-  run_case "$broken" "${literal_args[@]}"
+  run_case "$broken" "${literal_args[@]+"${literal_args[@]}"}"
   parse_field COMMAND
-  expect_tail "self-test probe" "${literal_args[@]}" >/dev/null
+  expect_tail "self-test probe" "${literal_args[@]+"${literal_args[@]}"}" >/dev/null
   if [ "$fail" -gt "$before_fail" ]; then
     pass=$before_pass
     fail=$before_fail
