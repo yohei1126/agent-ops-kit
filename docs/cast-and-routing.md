@@ -322,13 +322,13 @@ transcript or guess repository policy (see
 ### Commander assigns and accepts completion only
 
 The orchestrator defines the goal, guardrails, execution lane, and success
-criteria. It launches the task or queues it: a human follow-up goes in the task
-app, and an agent job goes in the private job hub. It then waits for a
-completion signal and routes the next step.
+criteria, then launches or queues the task: human follow-ups go in the task app
+and agent jobs in the private job hub. It waits for a completion signal and
+routes the next step.
 
 Domain bots, cloud coding agents, and workstation workers own the internal
-implement, review, and fix cycle. The commander does not execute code edits or
-supervise intermediate steps inside the worker loop.
+implement, review, and fix cycle; the commander does not execute code edits or
+supervise intermediate steps.
 
 ### Harden goal and done criteria before launch
 
@@ -337,8 +337,8 @@ launching any worker. Do not dispatch heavy cloud coding agents or workstation
 CLI runs on vague requests.
 
 Every brief must state target paths, forbidden changes, expected deliverables,
-and exact verification checks. Workers rely on complete briefs to finish tasks
-without conversational back-and-forth (see
+and exact verification checks so workers can finish without conversational
+back-and-forth (see
 [Structure handoff briefs](workstation-handoffs.md#3-structure-self-contained-handoff-briefs-and-keep-secrets-out-of-argv)).
 
 ### Prefer event-driven completion over polling
@@ -354,9 +354,9 @@ Use standard completion signals:
 - webhook relays or worker completion callbacks
 - explicit peer messages sent to the commander
 
-When a completion signal arrives, collect results in a single pass (such as
-running `scripts/agy-docs-collect.sh`). Avoid periodic status queries that burn
-shell calls and tokens.
+When a completion signal arrives, collect results in one pass (such as running
+`scripts/agy-docs-collect.sh`). Avoid periodic status queries that burn shell
+calls and tokens.
 
 ### Enforce one-writer isolation across parallel workers
 
@@ -434,23 +434,21 @@ Verify every item before launching a handoff:
   Google or Gemini authentication lane, and never invent or hardcode billing
   numbers.
 - [ ] **Keep human tasks in the task app and agent jobs in the private job hub**:
-  read and update agent jobs in the private job hub, and keep human chores in
-  the task app (Todoist or an equivalent). Apply lane (`agy`, `agent`,
-  `orchestrator-bot`, `cloud-coding`) and status (`running`, `waiting`) labels
-  on job hub items, prefix titles with the active lane or handoff chain
-  (`[agy]`, `[agent→agy]`), record the assignee, target pull request or checkout
-  path, progress notes, and done criteria in the description, and close (or
-  comment the outcome on) finished items. Copy agent job state into the human
-  task app only when the operator asks for a personal reminder about a human
-  step. Never build a second queue in chat transcripts, watched inbox folders,
-  or status docs.
+  keep human chores in the task app (Todoist or an equivalent) and agent jobs in
+  the private job hub. Apply lane (`agy`, `agent`, `orchestrator-bot`,
+  `cloud-coding`) and status (`running`, `waiting`) labels, prefix titles with
+  the active lane or handoff chain (`[agy]`, `[agent→agy]`), and record the
+  assignee, target pull request or checkout path, progress notes, and done
+  criteria in the description; close or comment the outcome on finished items.
+  Copy agent job state into the human task app only for an operator-requested
+  personal reminder, and never build a second queue in chat transcripts, watched
+  inbox folders, or status docs.
 - [ ] **Confirm heavy or consequential launches on a choice card**: propose the
-  target lane (cloud versus local; `agy` versus `agent`) with a short reason,
-  present a card that names the action (run with `agy`, run with `agent`, queue
-  an agent job in the private job hub or a human task in the task app, or
-  cancel), and wait for the operator pick before starting
-  unless standing permission or an explicit run-now instruction covers that
-  launch (see
+  target lane (cloud versus local; `agy` versus `agent`) with a short reason and
+  a card that names the action (run with `agy`, run with `agent`, queue an agent
+  job in the private job hub or a human task in the task app, or cancel), then
+  wait for the operator pick unless standing permission or an explicit run-now
+  instruction covers that launch (see
   [Prefer card-style launch confirmation](launch-approvals-and-collection.md#prefer-card-style-launch-confirmation-over-growing-allow-lists)).
 - [ ] **Keep Remote Control human-driven and heavy launches off the phone**: do
   not browser-automate the Remote Control web UI as a primary path, and start
