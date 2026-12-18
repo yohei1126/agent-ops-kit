@@ -12,6 +12,7 @@ on:
       - policy/**
       - scripts/agent-launch.sh
       - scripts/agents/goat/**
+      - scripts/agents/opencode/run
       - scripts/commandcode-wrapper.sh
       - scripts/dev-loop-gate.sh
       - scripts/event-record.sh
@@ -19,6 +20,7 @@ on:
       - scripts/tests/fixtures/goat-adapter/**
       - scripts/tests/test_commandcode_wrapper.sh
       - scripts/tests/test_goat_adapter.sh
+      - scripts/tests/test_repo_visibility.sh
       - templates/agent-config.example.json
       - templates/dev-loop/**
       - templates/event-record.schema.json
@@ -28,6 +30,7 @@ on:
       - policy/**
       - scripts/agent-launch.sh
       - scripts/agents/goat/**
+      - scripts/agents/opencode/run
       - scripts/commandcode-wrapper.sh
       - scripts/dev-loop-gate.sh
       - scripts/event-record.sh
@@ -35,6 +38,7 @@ on:
       - scripts/tests/fixtures/goat-adapter/**
       - scripts/tests/test_commandcode_wrapper.sh
       - scripts/tests/test_goat_adapter.sh
+      - scripts/tests/test_repo_visibility.sh
       - templates/agent-config.example.json
       - templates/dev-loop/**
       - templates/event-record.schema.json
@@ -58,21 +62,28 @@ jobs:
       - name: Check shell syntax
         run: |
           for f in scripts/agents/goat/run scripts/agents/goat/probe scripts/commandcode-wrapper.sh \
+                   scripts/agents/opencode/run scripts/lib/repo-visibility.sh \
                    scripts/tests/test_goat_adapter.sh \
-                   scripts/tests/test_commandcode_wrapper.sh; do
+                   scripts/tests/test_commandcode_wrapper.sh \
+                   scripts/tests/test_repo_visibility.sh; do
             bash -n "$f"
           done
 
       - name: Run shellcheck
         run: |
           shellcheck -x scripts/agents/goat/run scripts/agents/goat/probe scripts/commandcode-wrapper.sh \
-            scripts/tests/test_goat_adapter.sh scripts/tests/test_commandcode_wrapper.sh
+            scripts/agents/opencode/run scripts/lib/repo-visibility.sh \
+            scripts/tests/test_goat_adapter.sh scripts/tests/test_commandcode_wrapper.sh \
+            scripts/tests/test_repo_visibility.sh
 
       - name: Run adapter tests
         run: bash scripts/tests/test_goat_adapter.sh
 
       - name: Run launcher tests
         run: bash scripts/tests/test_commandcode_wrapper.sh
+
+      - name: Run visibility guard tests
+        run: bash scripts/tests/test_repo_visibility.sh
 
   macos:
     name: goat-adapter-macos
@@ -90,8 +101,10 @@ jobs:
       - name: Check shell syntax with bash 3.2
         run: |
           for f in scripts/agents/goat/run scripts/agents/goat/probe scripts/commandcode-wrapper.sh \
+                   scripts/agents/opencode/run scripts/lib/repo-visibility.sh \
                    scripts/tests/test_goat_adapter.sh \
-                   scripts/tests/test_commandcode_wrapper.sh; do
+                   scripts/tests/test_commandcode_wrapper.sh \
+                   scripts/tests/test_repo_visibility.sh; do
             /bin/bash -n "$f"
           done
 
@@ -100,3 +113,6 @@ jobs:
 
       - name: Run launcher tests with bash 3.2
         run: /bin/bash scripts/tests/test_commandcode_wrapper.sh
+
+      - name: Run visibility guard tests with bash 3.2
+        run: /bin/bash scripts/tests/test_repo_visibility.sh
