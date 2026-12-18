@@ -190,6 +190,7 @@ run_check "$work_tmp/empty" --help
 expect_status "help exits zero" 0
 expect_out "help names detection order" "Rust, Python, TypeScript"
 expect_out "help names default allowlist" "MIT Apache-2.0 BSD-2-Clause BSD-3-Clause ISC"
+expect_out "help requires allowlisted WITH exceptions" "WITH exception must itself be in the"
 expect_out "help documents offline fixtures" "Offline fixtures:"
 
 run_check "$work_tmp/empty"
@@ -239,7 +240,65 @@ expect_status "old-style slash acts as OR" 0
 
 set_rust_license "$rust_disallowed" 'Apache-2.0 WITH LLVM-exception'
 run_check "$rust_disallowed"
-expect_status "WITH exception evaluates its base license" 0
+expect_status "WITH rejects an exception missing from the allowlist" 1
+
+run_check "$rust_disallowed" --allow "Apache-2.0 LLVM-exception"
+expect_status "WITH passes when its base and exception are allowed" 0
+
+with_allow_file="$work_tmp/with.allowlist"
+cat > "$with_allow_file" <<'EOF'
+Apache-2.0
+LLVM-exception
+EOF
+run_check "$rust_disallowed" --allow-file "$with_allow_file"
+expect_status "WITH exception can be allowed by an allow file" 0
+
+set_rust_license "$rust_disallowed" 'MIT WITH any-exception'
+run_check "$rust_disallowed"
+expect_status "WITH rejects an unknown exception with an allowed base" 1
+
+set_rust_license "$rust_disallowed" 'GPL-3.0-only WITH LLVM-exception'
+run_check "$rust_disallowed" --allow "MIT LLVM-exception"
+expect_status "WITH rejects a disallowed base with an allowed exception" 1
+
+set_rust_license "$rust_disallowed" '(MIT OR GPL-3.0-only) WITH LLVM-exception'
+run_check "$rust_disallowed"
+expect_status "WITH applies to a parenthesized expression and rejects an unlisted exception" 1
+
+run_check "$rust_disallowed" --allow "MIT LLVM-exception"
+expect_status "WITH applies to a parenthesized expression and accepts a listed exception" 0
+
+set_rust_license "$rust_disallowed" '(GPL-3.0-only) WITH LLVM-exception'
+run_check "$rust_disallowed" --allow "MIT LLVM-exception"
+expect_status "WITH does not make a disallowed parenthesized base allowed" 1
+
+set_rust_license "$rust_disallowed" 'GPL-3.0-only OR MIT WITH LLVM-exception'
+run_check "$rust_disallowed" --allow "MIT LLVM-exception"
+expect_status "WITH binds tighter than OR when its exception is listed" 0
+
+run_check "$rust_disallowed" --allow "MIT"
+expect_status "WITH binds tighter than OR when its exception is unlisted" 1
+
+set_rust_license "$rust_disallowed" 'apache-2.0 WITH llvm-EXCEPTION'
+run_check "$rust_disallowed" --allow "APACHE-2.0 LlVm-ExCePtIoN"
+expect_status "WITH exception comparison ignores case" 0
+
+for malformed_with in \
+  'MIT WITH' \
+  'MIT WITH LLVM-exception extra' \
+  'WITH MIT' \
+  'MIT WITH WITH LLVM-exception' \
+  'MIT WITH (LLVM-exception)' \
+  'MIT WITH OR Apache-2.0' \
+  'MIT WITH AND Apache-2.0' \
+  'MIT OR Apache-2.0 WITH' \
+  'MIT WITH LLVM-exception)' \
+  '(MIT WITH LLVM-exception'
+do
+  set_rust_license "$rust_disallowed" "$malformed_with"
+  run_check "$rust_disallowed" --allow "MIT Apache-2.0 LLVM-exception"
+  expect_status "malformed WITH fails: $malformed_with" 1
+done
 
 set_rust_license "$rust_disallowed" 'mit'
 run_check "$rust_disallowed"

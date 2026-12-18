@@ -31,7 +31,8 @@ Allowlist resolution uses --allow, then --allow-file, then the root's
   MIT Apache-2.0 BSD-2-Clause BSD-3-Clause ISC
 An allowlist file has one SPDX id per line; blank lines and # comments are
 ignored. SPDX ids are compared case-insensitively. OR, AND, parentheses, /
-as OR, and trailing WITH exceptions are supported.
+as OR, and WITH are supported. A WITH exception must itself be in the
+allowlist, and its associated license expression must also be allowed.
 
 Inputs read per ecosystem, without network access:
   Rust: Cargo.toml detects the ecosystem. Cargo.lock supplies dependency
@@ -166,24 +167,28 @@ split_expression() {
   return 0
 }
 
+has_with_operator() {
+  local tokenized
+
+  tokenized=" $(printf '%s' "$1" | sed -E 's/[()]/ /g') "
+  case "$tokenized" in
+    *' WITH '*) return 0 ;;
+  esac
+  return 1
+}
+
 license_allowed() {
   local expression
-  local previous
   local status
   local left
   local right
+  local left_status
+  local right_status
 
   expression="$(printf '%s' "$1" | sed -E 's|/| OR |g; s/[[:space:]]+/ /g' | tr '[:lower:]' '[:upper:]')"
   expression="$(trim "$expression")"
-  while :; do
-    previous="$expression"
-    if unwrap_expression "$expression"; then
-      expression="$(trim "$unwrapped")"
-      continue
-    fi
-    expression="$(printf '%s' "$expression" | sed -E 's/[[:space:]]+WITH[[:space:]]+[^[:space:]()]+$//')"
-    expression="$(trim "$expression")"
-    [ "$expression" != "$previous" ] || break
+  while unwrap_expression "$expression"; do
+    expression="$(trim "$unwrapped")"
   done
   [ -n "$expression" ] || return 1
 
@@ -192,11 +197,16 @@ license_allowed() {
   if [ "$status" -eq 0 ]; then
     left="$expr_left"
     right="$expr_right"
-    if license_allowed "$left"; then
+    license_allowed "$left"
+    left_status=$?
+    [ "$left_status" -ne 2 ] || return 2
+    license_allowed "$right"
+    right_status=$?
+    [ "$right_status" -ne 2 ] || return 2
+    if [ "$left_status" -eq 0 ] || [ "$right_status" -eq 0 ]; then
       return 0
     fi
-    license_allowed "$right"
-    return $?
+    return 1
   fi
   [ "$status" -ne 2 ] || return 1
 
@@ -205,13 +215,41 @@ license_allowed() {
   if [ "$status" -eq 0 ]; then
     left="$expr_left"
     right="$expr_right"
-    if license_allowed "$left" && license_allowed "$right"; then
+    license_allowed "$left"
+    left_status=$?
+    [ "$left_status" -ne 2 ] || return 2
+    license_allowed "$right"
+    right_status=$?
+    [ "$right_status" -ne 2 ] || return 2
+    if [ "$left_status" -eq 0 ] && [ "$right_status" -eq 0 ]; then
       return 0
     fi
     return 1
   fi
   [ "$status" -ne 2 ] || return 1
 
+  split_expression "$expression" WITH
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    left="$expr_left"
+    right="$expr_right"
+    case "$right" in
+      ''|[!A-Z0-9]*|*[!A-Z0-9.-]*|OR|AND|WITH) return 2 ;;
+    esac
+    license_allowed "$left"
+    status=$?
+    [ "$status" -ne 2 ] || return 2
+    [ "$status" -eq 0 ] || return 1
+    case "$allowlist_key" in
+      *" $right "*) return 0 ;;
+    esac
+    return 1
+  fi
+  [ "$status" -ne 2 ] || return 1
+
+  if has_with_operator "$expression"; then
+    return 2
+  fi
   case "$expression" in
     *' '*|*'('*|*')'*) return 1 ;;
   esac
