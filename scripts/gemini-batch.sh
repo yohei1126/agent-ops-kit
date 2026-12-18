@@ -926,7 +926,7 @@ queued_items() { local f; for f in "$state"/items/*.json; do [ -e "$f" ] && [ "$
 
 cmd_submit() {
   local view files cnt oldest f t due=0 reqs="$tmpd/reqs.json" flash_reqs="$tmpd/flash_reqs.json"
-  local n=0 tin=0 reqin=0 fn=0 ftin=0 freqin=0 diffp addedp prep_dir prep_json lane cf cidx ckey
+  local n=0 tin=0 reqin=0 fn=0 ftin=0 freqin=0 diffp addedp prep_dir prep_json prep_rc lane cf cidx ckey
   local tier_json tier tier_reason est repo pr head owner author cross a_allow grc drc
   files="$(queued_items)"
   [ -n "$files" ] || { log "nothing queued"; return 0; }
@@ -996,28 +996,43 @@ cmd_submit() {
     fi
     # Strip lockfiles, generated files and renames; route >60 KB diffs to chunked Gemini Flash Batch.
     prep_dir="$tmpd/prep.$n.$fn"
-    prep_json="$("$route_script" prepare --diff-file "$diffp" --out-dir "$prep_dir" 2>/dev/null || true)"
+    rm -rf "$prep_dir"
+    prep_rc=0
+    prep_json="$("$route_script" prepare --diff-file "$diffp" --out-dir "$prep_dir" 2>/dev/null)" || prep_rc=$?
+    if [ "$prep_rc" -ne 0 ] || [ ! -f "$prep_dir/filtered.diff" ]; then
+      log "prepare failed for $repo#$pr; leaving queued" >&2
+      continue
+    fi
     lane="$(printf '%s' "$prep_json" | jq -r '.lane // "kimi"' 2>/dev/null || printf 'kimi')"
     if [ "$lane" = gemini-batch-flash ]; then
       cidx=0
       for cf in "$prep_dir"/chunk-*.diff; do
-        [ -e "$cf" ] || continue
-        cidx=$((cidx + 1))
-        ckey="$(jq -r .key "$f")__chunk$cidx"
+        [ -f "$cf" ] || continue
+        ckey="$(jq -r .key "$f")__chunk$((cidx + 1))"
         est="$(est_tokens "$cf")"
-        jq --arg k "$ckey" --rawfile d "$cf" --arg h "$head" --arg r "$repo" --argjson p "$pr" --argjson it $((est + 400)) \
-          '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```"),in_tokens:$it}]' "$flash_reqs" > "$flash_reqs.tmp" && mv "$flash_reqs.tmp" "$flash_reqs"
-        ftin=$((ftin + est + 400)); [ $((est + 400)) -gt "$freqin" ] && freqin=$((est + 400))
-        fn=$((fn + 1))
+        if jq --arg k "$ckey" --rawfile d "$cf" --arg h "$head" --arg r "$repo" --argjson p "$pr" --argjson it $((est + 400)) \
+          '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```"),in_tokens:$it}]' "$flash_reqs" > "$flash_reqs.tmp" && mv "$flash_reqs.tmp" "$flash_reqs"; then
+          cidx=$((cidx + 1))
+          ftin=$((ftin + est + 400)); [ $((est + 400)) -gt "$freqin" ] && freqin=$((est + 400))
+          fn=$((fn + 1))
+        else
+          rm -f "$flash_reqs.tmp"
+          log "flash request append failed for $repo#$pr; chunk skipped" >&2
+        fi
       done
       jset "$f" '.lane="gemini-batch-flash"|.chunks=$c' --argjson c "$cidx"
+      [ "$cidx" -gt 0 ] || log "no flash chunks for $repo#$pr; leaving queued" >&2
     else
       est="$(est_tokens "$prep_dir/filtered.diff")"
       if [ "$est" -gt 100000 ]; then jset "$f" '.status="failed"|.reason="diff too large for one request"'; continue; fi
-      jq --arg k "$(jq -r .key "$f")" --rawfile d "$prep_dir/filtered.diff" --arg h "$head" --arg r "$repo" --argjson p "$pr" --argjson it $((est + 400)) \
-        '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```"),in_tokens:$it}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"
-      tin=$((tin + est + 400)); [ $((est + 400)) -gt "$reqin" ] && reqin=$((est + 400))
-      n=$((n + 1))
+      if jq --arg k "$(jq -r .key "$f")" --rawfile d "$prep_dir/filtered.diff" --arg h "$head" --arg r "$repo" --argjson p "$pr" --argjson it $((est + 400)) \
+        '. + [{key:$k,text:("Repository: "+$r+" pull request "+($p|tostring)+" head "+$h+"\n```diff\n"+$d+"\n```"),in_tokens:$it}]' "$reqs" > "$reqs.tmp" && mv "$reqs.tmp" "$reqs"; then
+        tin=$((tin + est + 400)); [ $((est + 400)) -gt "$reqin" ] && reqin=$((est + 400))
+        n=$((n + 1))
+      else
+        rm -f "$reqs.tmp"
+        log "request append failed for $repo#$pr; leaving queued" >&2
+      fi
     fi
   done
   [ "$n" -gt 0 ] || [ "$fn" -gt 0 ] || { log "no eligible input"; return 0; }
@@ -1041,7 +1056,7 @@ cmd_submit() {
     else
       submit_batch check-flash "$flash_reqs"
       for f in $files; do
-        [ "$(jq -r '.lane // ""' "$f")" = gemini-batch-flash ] || continue
+        jq -e '.lane == "gemini-batch-flash" and .status == "queued" and ((.chunks // 0) > 0)' "$f" >/dev/null 2>&1 || continue
         jset "$f" '.status="submitted"|.batch=$b' --arg b "$BATCH_ID"
       done
     fi
