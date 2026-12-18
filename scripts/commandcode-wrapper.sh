@@ -315,39 +315,6 @@ if [ ! -f "$adapter" ]; then
   exit 127
 fi
 
-# repo_slug_from_url <url>: prints owner/name for a github.com remote url
-# (https with optional credentials, ssh://, or scp-style); false for any
-# other host or shape.
-repo_slug_from_url() {
-  local url="$1"
-  local rest authority path owner name
-  case "$url" in
-    https://*) rest="${url#https://}" ;;
-    ssh://*) rest="${url#ssh://}" ;;
-    git@github.com:*) rest="github.com/${url#git@github.com:}" ;;
-    *) return 1 ;;
-  esac
-  case "$rest" in
-    */*) ;;
-    *) return 1 ;;
-  esac
-  authority="${rest%%/*}"
-  path="${rest#*/}"
-  [ "${authority##*@}" = "github.com" ] || return 1
-  path="${path%/}"
-  path="${path%.git}"
-  case "$path" in
-    */*/* | */ | /* | '') return 1 ;;
-    */*) ;;
-    *) return 1 ;;
-  esac
-  owner="${path%%/*}"
-  name="${path#*/}"
-  [[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9-]*$ ]] || return 1
-  [[ $name =~ ^[A-Za-z0-9._-]+$ ]] || return 1
-  printf '%s/%s\n' "$owner" "$name"
-}
-
 # refuse_free_model <reason>: the repository is not confirmed public.
 refuse_free_model() {
   printf 'commandcode-wrapper: the repository is not confirmed public (%s); the free model is refused: %s\n' "$1" "$model" >&2
@@ -359,15 +326,23 @@ refuse_free_model() {
 # exactly PUBLIC; anything missing, unparsable, or unknown refuses.
 require_public_repo() {
   local wt="${1:-}"
-  local remote url slug seen visibility gh_bin
+  local remote url slug seen
   local remotes urls
   seen=" "
+  # The visibility lookup runs before the agent environment is stripped,
+  # so gh authentication stays available; gh never needs the agent key.
+  unset COMMAND_CODE_API_KEY
   if [ -z "$wt" ] || [ ! -d "$wt" ]; then
     refuse_free_model "no worktree to inspect"
   fi
   remotes="$(git -C "$wt" remote 2>/dev/null)" || refuse_free_model "not a git worktree"
   [ -n "$remotes" ] || refuse_free_model "the worktree has no remote"
-  gh_bin="$(command -v gh 2>/dev/null)" || refuse_free_model "gh is not installed"
+  if [ ! -r "$script_dir/lib/repo-visibility.sh" ]; then
+    refuse_free_model "the visibility guard is missing"
+  fi
+  # shellcheck source-path=SCRIPTDIR
+  # shellcheck source=lib/repo-visibility.sh
+  . "$script_dir/lib/repo-visibility.sh"
   while IFS= read -r remote; do
     [ -n "$remote" ] || continue
     urls="$(git -C "$wt" remote get-url --all "$remote" 2>/dev/null; git -C "$wt" remote get-url --push --all "$remote" 2>/dev/null)" ||
@@ -379,18 +354,9 @@ require_public_repo() {
         *" $slug "*) continue ;;
       esac
       seen="$seen$slug "
-      if [ -n "$timeout_cmd" ]; then
-        visibility="$("$timeout_cmd" "$status_timeout" env -u COMMAND_CODE_API_KEY \
-          GH_HOST=github.com GH_PROMPT_DISABLED=1 GH_PAGER=cat \
-          "$gh_bin" repo view "$slug" --json visibility --jq .visibility </dev/null 2>/dev/null)" ||
-          refuse_free_model "the visibility lookup failed for $slug"
-      else
-        visibility="$(env -u COMMAND_CODE_API_KEY \
-          GH_HOST=github.com GH_PROMPT_DISABLED=1 GH_PAGER=cat \
-          "$gh_bin" repo view "$slug" --json visibility --jq .visibility </dev/null 2>/dev/null)" ||
-          refuse_free_model "the visibility lookup failed for $slug"
+      if ! repo_visibility_is_public "$slug"; then
+        refuse_free_model "$slug is not confirmed PUBLIC"
       fi
-      [ "$visibility" = "PUBLIC" ] || refuse_free_model "$slug is not reported as PUBLIC"
     done <<EOF_URLS
 $urls
 EOF_URLS

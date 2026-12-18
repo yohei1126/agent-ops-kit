@@ -120,6 +120,12 @@ case "$mode" in
     printf 'k\n' >"$PWD/caf$(printf '\303\251').pem"
     printf '{"status":"SUCCESS"}\n'
     ;;
+  staleclaim)
+    printf 'new file\n' >"$PWD/CHANGE.md"
+    printf -- '- Instruction files and skills opened: AGENTS.md\n- Text ignored or in the way: none\n- Rules that could become a lint or a test: none\n- All tests passed locally.\n' \
+      >"$PWD/.agy-issue/notes.md"
+    printf '{"status":"SUCCESS","usage":{"total_tokens":10}}\n'
+    ;;
 esac
 SH
 chmod +x "$fake_bin/agy"
@@ -410,6 +416,17 @@ check "bad OWNER/REPO refused" [ "$status" -eq 2 ]
 reset_case
 STATE_DIR="$HOME/agy-work/state" run_launcher
 check "state inside WORK_ROOT refused" [ "$status" -eq 2 ]
+
+# 13. Draft-PR flow refuses when notes claim tests passed without a fresh receipt.
+reset_case
+add_issue 5 "$good_body"
+label_events 5 "[$(ev 101 labeled maint 2026-12-01T00:00:00Z)]"
+printf 'staleclaim' >"$HOME/agy.mode"
+run_launcher
+check "staleclaim: refused with exit 1" [ "$status" -eq 1 ]
+check "staleclaim: no PR created" [ ! -e "$GH_FIXTURES/pr-create.args" ]
+check "staleclaim: recorded as refused-fresh-receipt" has "$state" "$(printf '\t101\trefused-fresh-receipt\t')"
+check "staleclaim: log mentions fresh-receipt" has "$HOME/.agent-ops/agy-label/launcher.log" "fresh-receipt"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
