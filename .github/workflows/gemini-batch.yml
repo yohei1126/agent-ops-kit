@@ -11,12 +11,14 @@ on:
       - .github/workflows/gemini-batch.yml
       - policy/**
       - scripts/gemini-batch.sh
+      - scripts/model-check-route.sh
       - scripts/gemini-decisions-*.sh
       - scripts/lib/policy-eval.sh
       - scripts/policy-eval.sh
       - scripts/post-review-comment.sh
       - scripts/tests/fixtures/gemini-decisions-lane/**
       - scripts/tests/test_gemini_batch*.sh
+      - scripts/tests/test_model_check_route.sh
       - scripts/tests/test_gemini_decisions_*.sh
       - scripts/tests/test_post_review_comment.sh
       - templates/gemini-*
@@ -25,12 +27,14 @@ on:
       - .github/workflows/gemini-batch.yml
       - policy/**
       - scripts/gemini-batch.sh
+      - scripts/model-check-route.sh
       - scripts/gemini-decisions-*.sh
       - scripts/lib/policy-eval.sh
       - scripts/policy-eval.sh
       - scripts/post-review-comment.sh
       - scripts/tests/fixtures/gemini-decisions-lane/**
       - scripts/tests/test_gemini_batch*.sh
+      - scripts/tests/test_model_check_route.sh
       - scripts/tests/test_gemini_decisions_*.sh
       - scripts/tests/test_post_review_comment.sh
       - templates/gemini-*
@@ -54,14 +58,14 @@ jobs:
       - name: Check shell syntax
         run: |
           for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh scripts/tests/test_gemini_batch_scope.sh \
-            scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh; do
+            scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh scripts/model-check-route.sh scripts/tests/test_model_check_route.sh; do
             bash -n "$f"
           done
 
       - name: Run shellcheck
         run: >-
           shellcheck -x scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh scripts/tests/test_gemini_batch_scope.sh
-          scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh
+          scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh scripts/model-check-route.sh scripts/tests/test_model_check_route.sh
 
       - name: Run batch runner tests
         run: bash scripts/tests/test_gemini_batch.sh
@@ -75,6 +79,9 @@ jobs:
       - name: Run Decisions API ambiguous-case tests
         run: bash scripts/tests/test_gemini_decisions_ambiguous.sh
 
+      - name: Run model-check-route tests
+        run: bash scripts/tests/test_model_check_route.sh
+
   macos:
     name: gemini-batch-macos
     runs-on: macos-latest
@@ -86,7 +93,7 @@ jobs:
       - name: Check shell syntax with bash 3.2
         run: |
           for f in scripts/gemini-batch.sh scripts/tests/test_gemini_batch.sh scripts/tests/test_gemini_batch_slot.sh scripts/tests/test_gemini_batch_scope.sh \
-            scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh; do
+            scripts/gemini-decisions-ambiguous.sh scripts/tests/test_gemini_decisions_ambiguous.sh scripts/model-check-route.sh scripts/tests/test_model_check_route.sh; do
             /bin/bash -n "$f"
           done
 
@@ -101,3 +108,6 @@ jobs:
 
       - name: Run Decisions API ambiguous-case tests with bash 3.2
         run: /bin/bash scripts/tests/test_gemini_decisions_ambiguous.sh
+
+      - name: Run model-check-route tests with bash 3.2
+        run: /bin/bash scripts/tests/test_model_check_route.sh
