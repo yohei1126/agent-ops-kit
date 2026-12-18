@@ -1,0 +1,110 @@
+# Reusable model-check workflow for owner draft pull requests (#250).
+#
+# It is callable only through workflow_call, so this public repository never
+# runs it by itself and no consumer repository runs it until the maintainer
+# adds a caller workflow and configures the permissions and secrets. A
+# consumer pins this file to a full commit SHA.
+#
+# One run checks one pull request at its current head SHA with the tiered
+# model check (scripts/model-check-route.sh) and posts at most one result
+# comment through scripts/post-review-comment.sh. A head SHA that already has
+# a result comment gets nothing, so a rerun on the same SHA posts no
+# duplicate. It never approves, requests changes, merges, changes labels,
+# changes draft state, or edits or deletes a comment.
+#
+# The permissions block below and the secrets block are a proposal. The
+# maintainer confirms and configures them. Inputs and secrets reach shell
+# code only through env vars, never through interpolation.
+name: Model check
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        description: Pull request number to check in the caller repository.
+        type: number
+        required: true
+      kit-ref:
+        description: Full commit SHA of the kit repository that holds this workflow file.
+        type: string
+        required: true
+      result-file:
+        description: Optional path in the caller checkout holding a finished result, such as a Gemini Batch result.
+        type: string
+        default: ""
+      ci-state:
+        description: CI state on the head SHA (green, red, pending or unknown).
+        type: string
+        default: unknown
+      dry-run:
+        description: Decide and build COMMENT.md without calling a model or posting.
+        type: boolean
+        default: false
+    secrets:
+      MODEL_CHECK_FIREWORKS_API_KEY:
+        description: Fireworks API key for the synchronous check lane.
+        required: false
+      MODEL_CHECK_POST_TOKEN:
+        description: Token allowed to read the pull request and create one comment.
+        required: false
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  model-check:
+    name: model check
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: model-check-${{ github.repository }}-${{ inputs.pr-number }}
+      cancel-in-progress: false
+    steps:
+      - name: Check out the caller repository
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Check out the kit scripts at the pinned kit commit
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: yohei1126/agent-ops-kit
+          ref: ${{ inputs.kit-ref }}
+          path: .model-check-kit
+          persist-credentials: false
+
+      - name: Run the tiered model check
+        env:
+          GH_TOKEN: ${{ secrets.MODEL_CHECK_POST_TOKEN || github.token }}
+          FIREWORKS_API_KEY: ${{ secrets.MODEL_CHECK_FIREWORKS_API_KEY }}
+          PR_NUMBER: ${{ inputs.pr-number }}
+          CI_STATE: ${{ inputs.ci-state }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          RESULT_FILE: ${{ inputs.result-file }}
+          POST_TOKEN_CONFIGURED: ${{ secrets.MODEL_CHECK_POST_TOKEN != '' }}
+          REPO: ${{ github.repository }}
+          KIT_REF: ${{ inputs.kit-ref }}
+        run: |
+          set -eu
+          case "$KIT_REF" in
+            *[!0-9a-f]* | "") echo "model check: kit-ref must be a full commit SHA" >&2; exit 2 ;;
+          esac
+          [ "${#KIT_REF}" -eq 40 ] || { echo "model check: kit-ref must be a full commit SHA" >&2; exit 2; }
+          run_dir="$RUNNER_TEMP/model-check-run"
+          mkdir -p "$run_dir"
+          set -- --repo "$REPO" --pr "$PR_NUMBER" --run "$run_dir" --ci-state "$CI_STATE"
+          if [ "$DRY_RUN" = "true" ]; then
+            set -- "$@" --dry-run
+          fi
+          if [ -n "${RESULT_FILE:-}" ]; then
+            [ -f "$RESULT_FILE" ] || { echo "model check: result-file not found: $RESULT_FILE" >&2; exit 2; }
+            set -- "$@" --result-file "$RESULT_FILE"
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ "$POST_TOKEN_CONFIGURED" != "true" ]; then
+            echo "model check: no posting token configured; running as a dry run"
+            set -- "$@" --dry-run
+          fi
+          .model-check-kit/scripts/model-check-actions.sh "$@"
