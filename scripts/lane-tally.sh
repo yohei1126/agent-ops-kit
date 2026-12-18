@@ -42,13 +42,17 @@ RETRO does not need lane lines.
 
 Commands:
   collect  Lists the pull requests merged in the window with gh and reads
-           the closing Issue body of each one. Writes one JSON object per
+           the linked Issue body of each one. Writes one JSON object per
            line to --out, ordered by pull request number:
-           {"repo","pr","merged_at","pr_body","issue","issue_body"}.
-           issue is null and issue_body is "" when the pull request closes
-           no Issue. With several closing Issues the lowest number is read.
-           Both window days are inclusive (UTC). gh error text is never
-           printed, and --out is replaced only after every gh call succeeds.
+           {"repo","pr","merged_at","pr_body","issue","issue_ref",
+           "issue_body"}. issue_ref is closing, body, title, or none and
+           records which reference made the link. Closing references win
+           over body references, which win over title references. With
+           several references of the chosen kind the lowest Issue number
+           is read. issue is null, issue_ref is none, and issue_body is ""
+           when no local Issue reference is found. Both window days are
+           inclusive (UTC). gh error text is never printed, and --out is
+           replaced only after every gh call succeeds.
 
   tally    Reads the collect file offline and prints one tab-separated row
            per pull request: repo, pr, recommended, actual, result, verdict,
@@ -278,7 +282,7 @@ cmd_collect() {
   # from gh is never echoed.
   if ! gh pr list --repo "$repo" --state merged --search "$search" \
     --limit "$limit" \
-    --json number,body,mergedAt,closingIssuesReferences \
+    --json number,title,body,mergedAt,closingIssuesReferences \
     </dev/null >"$work/prs.json" 2>/dev/null; then
     transport_error "gh failed to list the merged pull requests of $repo"
   fi
@@ -288,12 +292,76 @@ cmd_collect() {
   # fields joined by the unit separator: number, closing Issue.
   # shellcheck disable=SC2016 # the jq program is intentionally single-quoted
   list_program='def bad: error("unusable pull request data");
+
+# Replace every match with spaces, preserving byte positions and line breaks.
+def blank_matches($re):
+  reduce ([match($re; "g")] | reverse[]) as $m
+    (.; .[0:$m.offset] + (" " * $m.length) + .[$m.offset + $m.length:]);
+
+# Fenced code blocks use the same opening and closing rules as tally.
+def fence_start:
+  match("^[ \t]{0,3}(?<mark>`{3,}|~{3,})(?<rest>.*)$") as $m
+  | ($m.captures[0].string) as $mark
+  | select(($mark | startswith("~")) or (($m.captures[1].string | contains("`")) | not))
+  | {ch: $mark[0:1], n: ($mark | length)};
+
+def fence_end($f):
+  ("^[ \t]{0,3}" + $f.ch + "{" + ($f.n | tostring) + ",}[ \t]*$") as $re
+  | test($re);
+
+# Blank fenced code and quoted lines, then blank URLs, HTML anchors and tags,
+# and inline code spans. What remains is the only text scanned for "#N".
+def reference_text:
+  reduce (gsub("\r\n"; "\n") | split("\n")[]) as $line ({fence: null, out: []};
+    if .fence != null then
+      .fence as $open
+      | (if ($line | fence_end($open)) then .fence = null else . end)
+      | .out += [" "]
+    else
+      ([$line | fence_start] | .[0]) as $open
+      | if $open != null then
+          .fence = $open | .out += [" "]
+        elif ($line | test("^ {0,3}>")) then
+          .out += [" "]
+        else
+          .out += [$line]
+        end
+    end)
+  | .out | join("\n")
+  | blank_matches("(?is)<a\\b[^>]*>.*?</a>")
+  | blank_matches("(?i)https?://\\S+")
+  | blank_matches("<[^<>]*>")
+  | blank_matches("(?s)(?<ticks>`+)(?<body>.*?)\\k<ticks>");
+
+# Local Issue references in one text. A reference is "#N" with N above zero,
+# bounded so repository names and number-like words do not count. A prefix of
+# "PR" or "pull request" names a pull request, not an Issue.
+def local_issue_refs:
+  reference_text as $text
+  | ($text | [ match("(?<![A-Za-z0-9_/\\-.&])#([0-9]+)(?![A-Za-z0-9_])"; "g")
+      | select((.captures[0].string | tonumber) > 0)
+      | select((.offset as $o
+          | ($text[0:$o] | test("(?i)(?:^|[^A-Za-z0-9_])(?:pull requests?|prs?) ?$"))) | not)
+      | .captures[0].string | tonumber
+    ]);
+
 def iso_time: test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
 def is_count: (type == "number") and . == floor and . >= 1;
+# gh pr list reports a closing Issue repository as name plus owner.login,
+# not as nameWithOwner. Accept either shape; an unknown shape is not other.
+def repo_name:
+  if ((.nameWithOwner // null) | type) == "string" and .nameWithOwner != "" then
+    .nameWithOwner
+  elif ((.name // null) | type) == "string" and .name != ""
+    and ((.owner // null) | type) == "object"
+    and ((.owner.login // null) | type) == "string" and .owner.login != "" then
+    "\(.owner.login)/\(.name)"
+  else "" end;
 def other_repo($repo):
   (type == "object")
   and ((.repository // null) | type) == "object"
-  and (((.repository.nameWithOwner // "") | ascii_downcase) != ($repo | ascii_downcase));
+  and ((.repository | repo_name) != "")
+  and (((.repository | repo_name) | ascii_downcase) != ($repo | ascii_downcase));
 def closing_issue($repo):
   [ (.closingIssuesReferences // [])[]
     | . as $ref
@@ -302,12 +370,32 @@ def closing_issue($repo):
       elif ($ref | other_repo($repo)) then empty
       else $n end
   ] | min;
+# The linked Issue and the kind of reference that made the link. Closing
+# references outrank body references, which outrank title references.
+def issue_link($repo):
+  (closing_issue($repo)) as $closing
+  | if $closing != null then
+      {issue: $closing, kind: "closing"}
+    else
+      ((.body // "") | local_issue_refs | min) as $body_issue
+      | if $body_issue != null then
+          {issue: $body_issue, kind: "body"}
+        else
+          ((.title // "") | local_issue_refs | min) as $title_issue
+          | if $title_issue != null then
+              {issue: $title_issue, kind: "title"}
+            else
+              {issue: null, kind: "none"}
+            end
+        end
+    end;
 .
 | if type != "array" then bad else . end
 | map(
     if type != "object" then bad
       elif (.number | is_count | not) then bad
       elif has("mergedAt") and .mergedAt != null and ((.mergedAt | type) != "string" or (.mergedAt | iso_time | not)) then bad
+      elif has("title") and .title != null and (.title | type) != "string" then bad
       elif has("body") and .body != null and (.body | type) != "string" then bad
       elif has("closingIssuesReferences") and .closingIssuesReferences != null and (.closingIssuesReferences | type) != "array" then bad
       else . end)
@@ -318,7 +406,8 @@ def closing_issue($repo):
         ($pr.mergedAt // null) as $m
         | $m == null
           or (($m[0:10] >= $since) and ($until == "" or $m[0:10] <= $until)))
-    | "\($pr.number)\u001f\($pr | closing_issue($repo) // "")" ]
+    | ($pr | issue_link($repo)) as $link
+    | "\($pr.number)\u001f\($link.issue // "")\u001f\($link.kind)" ]
 | .[]'
   if ! pr_rows="$(jq -r --arg repo "$repo" --arg since "$since" --arg until "$until" \
     "$list_program" "$work/prs.json" 2>/dev/null)"; then
@@ -335,7 +424,7 @@ def closing_issue($repo):
 | ($issue[0]) as $iss
 | if $iss == null then
     {repo: $repo, pr: $pr.number, merged_at: ($pr.mergedAt // null),
-     pr_body: ($pr.body // ""), issue: null, issue_body: ""}
+     pr_body: ($pr.body // ""), issue: null, issue_ref: "none", issue_body: ""}
   else
     (if ($iss | type) != "object"
         or ($iss.number | is_count | not)
@@ -344,14 +433,14 @@ def closing_issue($repo):
      then error("unusable issue data") else null end) as $checked
     | {repo: $repo, pr: $pr.number, merged_at: ($pr.mergedAt // null),
        pr_body: ($pr.body // ""), issue: $iss.number,
-       issue_body: ($iss.body // "")}
+       issue_ref: $issue_ref, issue_body: ($iss.body // "")}
   end'
 
   tmp_out="$work/records.ndjson"
   : > "$tmp_out"
   printf 'null\n' > "$work/no-issue.json"
 
-  while IFS="$unit_sep" read -r pr_number issue_number; do
+  while IFS="$unit_sep" read -r pr_number issue_number issue_ref; do
     [ -n "$pr_number" ] || continue
     issue_file="$work/no-issue.json"
     if [ -n "$issue_number" ]; then
@@ -367,7 +456,7 @@ def closing_issue($repo):
       issue_file="$work/issue.json"
     fi
     if ! jq -c --arg repo "$repo" --argjson number "$pr_number" \
-      --argjson want "${issue_number:-0}" --slurpfile issue "$issue_file" \
+      --argjson want "${issue_number:-0}" --arg issue_ref "$issue_ref" --slurpfile issue "$issue_file" \
       "$record_program" "$work/prs.json" >>"$tmp_out" 2>/dev/null; then
       transport_error "gh returned unusable data for pull request $pr_number of $repo"
     fi
