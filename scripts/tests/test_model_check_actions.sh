@@ -169,6 +169,16 @@ reset_state
 run_mc --dry-run
 expect_eq "dry run without lane" "$(status_of)" would-post
 expect_eq "dry run without lane posts nothing" "$(posted_count)" 0
+if [ -f "$work/run.$run_n/COMMENT.md" ]; then
+  ok "dry run without lane builds COMMENT.md"
+else
+  bad "dry run without lane builds COMMENT.md" "missing"
+fi
+if grep -q "^model-check-head: $sha_a$" "$work/run.$run_n/COMMENT.md"; then
+  ok "dry run without lane comment carries head marker"
+else
+  bad "dry run without lane comment carries head marker" "missing"
+fi
 
 # 9. Gemini Batch result file uses the same COMMENT.md and posting path.
 reset_state

@@ -240,8 +240,9 @@ if [ -n "$result_file" ]; then
   model_label="$result_model"
   result_lane="result-file"
 elif [ "$dry_run" -eq 1 ] && [ -z "${MODEL_CHECK_KIMI_CMD:-}${MODEL_CHECK_FLASH_CMD:-}" ]; then
-  emit would-post "dry run: would run lane $lane and post one comment for $head_sha"
-  exit 0
+  printf 'No model was called for this dry run.\n' >"$result"
+  model_label="dry run (no model called)"
+  result_lane="$lane"
 else
   kimi_cmd="${MODEL_CHECK_KIMI_CMD:-}"
   flash_cmd="${MODEL_CHECK_FLASH_CMD:-}"
