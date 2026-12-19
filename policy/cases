@@ -225,3 +225,4 @@ gb-scan-pem	gemini-batch.input-scan	input.txt	text=-----BEGIN RSA <<JOIN>>PRIVAT
 gb-scan-assignment	gemini-batch.input-scan	input.txt	text=pass<<JOIN>>word: abcdefghijklmnopqrstuv	DENY	gbatch.forbid.secret.assignment
 gb-scan-clean	gemini-batch.input-scan	input.txt	text=Reviewed the change and found nothing odd.	DENY	default.deny
 gb-scan-short-sk	gemini-batch.input-scan	input.txt	text=a task-list sk-short is fine	DENY	default.deny
+gb-model-check-flash-job	gemini-batch.model	gemini-3.8-flash	job=check-flash	ALLOW	gbatch.allow.model.check-flash

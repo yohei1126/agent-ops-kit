@@ -80,6 +80,8 @@ Apply automated reviews and follow-up routing according to these standards:
   request.
 - **Findings become tests**: a review finding turns into a deterministic CI
   test, not only prose, so the same defect cannot return.
+- **Untrusted pull request text**: Issue and agent text embedded in commit or
+  pull request text is formatted by the helper; see `scripts/lib/untrusted-text.sh --help`.
 - **Merge the base branch, do not rebase**: merge the base branch into an open
   pull request branch and drop merge-conflict comment lines to keep history.
 - **Skip a re-check only narrowly**: after a conflict resolution, skip the

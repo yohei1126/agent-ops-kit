@@ -16,6 +16,7 @@ on:
       - scripts/post-review-comment.sh
       - scripts/review-scope.sh
       - scripts/tests/test_agy_label_launch.sh
+      - scripts/tests/test_untrusted_text.sh
       - scripts/tests/test_checkable_pr.sh
       - scripts/tests/test_model_check_fresh.sh
       - scripts/tests/test_review_*.sh
@@ -33,6 +34,7 @@ on:
       - scripts/post-review-comment.sh
       - scripts/review-scope.sh
       - scripts/tests/test_agy_label_launch.sh
+      - scripts/tests/test_untrusted_text.sh
       - scripts/tests/test_checkable_pr.sh
       - scripts/tests/test_model_check_fresh.sh
       - scripts/tests/test_review_*.sh
@@ -65,7 +67,9 @@ jobs:
             scripts/tests/test_model_check_fresh.sh \
             scripts/lib/checkable-pr.sh scripts/tests/test_checkable_pr.sh \
             scripts/tests/test_review_preflight_launch.sh \
-            scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh; do
+            scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh \
+            scripts/lib/untrusted-text.sh scripts/lib/worktree-git.sh \
+            scripts/tests/test_untrusted_text.sh; do
             bash -n "$f"
           done
 
@@ -79,6 +83,8 @@ jobs:
           scripts/lib/checkable-pr.sh scripts/tests/test_checkable_pr.sh
           scripts/tests/test_review_preflight_launch.sh
           scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh
+          scripts/lib/untrusted-text.sh scripts/lib/worktree-git.sh
+          scripts/tests/test_untrusted_text.sh
 
       - name: Run review gate tests
         run: |
@@ -88,6 +94,9 @@ jobs:
           bash scripts/tests/test_checkable_pr.sh
           bash scripts/tests/test_review_preflight_launch.sh
           bash scripts/tests/test_agy_label_launch.sh
+
+      - name: Test untrusted text and worktree Git
+        run: bash scripts/tests/test_untrusted_text.sh
 
   macos:
     name: review-gates-macos
@@ -106,7 +115,9 @@ jobs:
             scripts/tests/test_model_check_fresh.sh \
             scripts/lib/checkable-pr.sh scripts/tests/test_checkable_pr.sh \
             scripts/tests/test_review_preflight_launch.sh \
-            scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh; do
+            scripts/agy-label-launch.sh scripts/tests/test_agy_label_launch.sh \
+            scripts/lib/untrusted-text.sh scripts/lib/worktree-git.sh \
+            scripts/tests/test_untrusted_text.sh; do
             /bin/bash -n "$f"
           done
 
@@ -118,3 +129,6 @@ jobs:
           /bin/bash scripts/tests/test_checkable_pr.sh
           /bin/bash scripts/tests/test_review_preflight_launch.sh
           /bin/bash scripts/tests/test_agy_label_launch.sh
+
+      - name: Test untrusted text and worktree Git with bash 3.2
+        run: /bin/bash scripts/tests/test_untrusted_text.sh

@@ -90,6 +90,8 @@ case "$mode" in
     printf 'new file\n' >"$PWD/CHANGE.md"
     printf -- '- Instruction files and skills opened: Opened AGENTS.md\n- Text ignored or in the way: Nothing in the way, ping @someone\n- Rules that could become a lint or a test: Closes #77 could be a lint ```\n' \
       >"$PWD/.agy-issue/notes.md"
+    printf '```markdown\n# Injected heading\n\n   ~~~~\ntext after blank\nfinal fence: ```' \
+      >>"$PWD/.agy-issue/notes.md"
     printf '{"status":"SUCCESS","usage":{"total_tokens":10}}\n'
     ;;
   nochange) printf '{"status":"SUCCESS"}\n' ;;
@@ -310,8 +312,12 @@ check "PR body has Agent notes" grep -qx "## Agent notes" "$GH_FIXTURES/pr-body.
 check "PR body has no @" lacks "$GH_FIXTURES/pr-body.md" "@"
 check "PR body passes the instruction-hygiene gate" \
   "$repo_root/scripts/dev-loop-gate.sh" --check instruction-hygiene --body-file "$GH_FIXTURES/pr-body.md"
-check "agent notes stay inside one code block" [ "$(grep -c '^```' "$GH_FIXTURES/pr-body.md")" = 2 ]
-check "agent notes carry no backticks of their own" [ "$(tr -cd '`' <"$GH_FIXTURES/pr-body.md" | wc -c | tr -d ' ')" = 6 ]
+check "agent notes use indented text without fences" [ "$(grep -c '^```' "$GH_FIXTURES/pr-body.md")" = 0 ]
+check "agent notes carry no backticks of their own" [ "$(tr -cd '`' <"$GH_FIXTURES/pr-body.md" | wc -c | tr -d ' ')" = 0 ]
+check "PR body labels the notes as indented" has "$GH_FIXTURES/pr-body.md" "untrusted text, shown indented"
+check "embedded fence lines stay indented" grep -qx "    '''markdown" "$GH_FIXTURES/pr-body.md"
+check "tilde fence after a blank line stays indented" grep -qx '       ~~~~' "$GH_FIXTURES/pr-body.md"
+check "text after the blank line stays indented" grep -qx '    text after blank' "$GH_FIXTURES/pr-body.md"
 check "commit message drops # and at sign from the title" \
   [ "$(git --git-dir="$remote" log -1 --format=%s agent/issue-5)" = "Resolve #5: Fix 12 for x" ]
 check "no label, comment, ready, merge or edit calls" \

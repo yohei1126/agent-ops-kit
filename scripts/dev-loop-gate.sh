@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git line-cap npm-ci node-pin docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene fresh-receipt"
+implemented_check_ids="agent-git line-cap npm-ci node-pin license-allowlist docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene fresh-receipt"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -112,7 +112,7 @@ usage() {
     'Exit codes: 0 pass or advisory, 1 strict failure, a hard preflight' \
     'miss (G1, npm-ci, node-pin, including --check npm-ci and' \
     '--check node-pin), or a FAIL from review-ready, review-citations,' \
-    'model-check-fresh, loop-intake, checkable-pr, instruction-hygiene, or fresh-receipt, 2 usage or config error, 3 required' \
+    'model-check-fresh, loop-intake, checkable-pr, instruction-hygiene, license-allowlist, or fresh-receipt, 2 usage or config error, 3 required' \
     'command missing or gh read failure.'
 }
 
@@ -1354,6 +1354,10 @@ case "$check_id" in
     ;;
   node-pin)
     run_node_pin
+    exit $?
+    ;;
+  license-allowlist)
+    "$script_dir/license-check.sh" --root "$repo"
     exit $?
     ;;
   docs-sweep)
