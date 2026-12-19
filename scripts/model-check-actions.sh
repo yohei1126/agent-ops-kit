@@ -141,7 +141,7 @@ policy_allows() {
     args[${#args[@]}]="--attr"
     args[${#args[@]}]="$kv"
   done
-  out="$("$policy_eval" "${args[@]}" 2>/dev/null)" || true
+  out="$("$policy_eval" ${args[@]+"${args[@]}"} 2>/dev/null)" || true
   case "$out" in "ALLOW "*) return 0 ;; esac
   return 1
 }
@@ -277,7 +277,7 @@ else
     fi
     rc=0
     MODEL_CHECK_PROMPT="$prompt" MODEL_CHECK_INPUT="$cf" MODEL_CHECK_OUT="$out" \
-      "$route" run-lanes --out "$out" "${lanes_args[@]}" >"$tmpd/lanes.$part.json" 2>"$tmpd/lanes.$part.err" || rc=$?
+      "$route" run-lanes --out "$out" ${lanes_args[@]+"${lanes_args[@]}"} >"$tmpd/lanes.$part.json" 2>"$tmpd/lanes.$part.err" || rc=$?
     if [ "$rc" -ne 0 ] || [ ! -s "$out" ]; then
       fail_closed "no lane produced a result for chunk $part"
     fi
@@ -355,7 +355,7 @@ if [ "$have_owners" -eq 1 ]; then
   post_args[${#post_args[@]}]="$owners"
 fi
 
-if "$poster" "${post_args[@]}" >"$run_dir/post.out" 2>"$run_dir/post.err"; then
+if "$poster" ${post_args[@]+"${post_args[@]}"} >"$run_dir/post.out" 2>"$run_dir/post.err"; then
   emit posted "posted one result comment for $head_sha"
   exit 0
 fi

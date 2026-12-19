@@ -660,7 +660,7 @@ EOF
 
   local attempts_json="[]" winner="" status="failed"
   local spec lname lcmd rc reason lout lerr
-  for spec in "${lane_specs[@]}"; do
+  for spec in ${lane_specs[@]+"${lane_specs[@]}"}; do
     case "$spec" in
       *:*)
         lname="${spec%%:*}"
