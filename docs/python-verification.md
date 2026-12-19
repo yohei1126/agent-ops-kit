@@ -48,6 +48,8 @@ These always run.
 | `typecheck` | `mypy --strict <mypy-target>` (default `.`) | Any type error, with `--strict` unless `mypy-strict` is `false` |
 | `test` | `pytest` | Any test fails, or pytest finds no tests |
 
+Dependency licenses: see `scripts/license-check.sh --help`.
+
 The static stages (`format`, `lint`, `typecheck`) run in one job and each runs
 even after an earlier one fails, so one run lists every failure. Rule sets,
 line length, and mypy options come from the project's own `pyproject.toml`, so the

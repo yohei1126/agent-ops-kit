@@ -100,7 +100,8 @@ scripts/dev-loop-gate.sh --check <id> [--strict] [--repo <root>] [--config <path
 
 - `--check <id>` runs only that check and skips the G1 to G7 table. The
   implemented ids are `agent-git`, `line-cap`, `npm-ci`, `node-pin`,
-  `docs-sweep`, `docs-usage-dup`, `exit-code-selfcmp`, `prose-dashes`, `md-links`, `model-ids`,
+  `license-allowlist`, `docs-sweep`, `docs-usage-dup`, `exit-code-selfcmp`,
+  `prose-dashes`, `md-links`, `model-ids`,
   `model-check-required`, `model-check-fresh`, `pr-state`, `review-ready`,
   `review-citations`, `deploy-hash`, `loop-intake`, `checkable-pr`, `child-env`,
   `instruction-hygiene`, and `fresh-receipt`. Why the review gates

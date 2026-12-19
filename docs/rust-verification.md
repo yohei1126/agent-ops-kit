@@ -48,6 +48,8 @@ These always run.
 | `unsafe` | Line scan of every `.rs` file outside `target/` | Unsafe code breaks `unsafe-policy` |
 | `test` | `cargo test` | Any test fails |
 
+Dependency licenses: see `scripts/license-check.sh --help`.
+
 The static stages run in one job and each runs even after an earlier one fails,
 so one run lists every failure.
 
