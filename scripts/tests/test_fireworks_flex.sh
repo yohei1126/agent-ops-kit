@@ -254,6 +254,102 @@ run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/rou
 run --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/glm-5p3-flex-spot
 jq -e '.reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null; check "matching is exact: a similar unlisted id keeps the default none" "$?"
 
+printf '== review parameter selection ==\n'
+body "$ok_body"
+run --review --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ] && jq -e '.reasoning_effort=="none" and .max_tokens==8192 and .model=="accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex"' "$MOCK_DIR/request.json" >/dev/null
+check "DeepSeek Flash review sends none and keeps the 8192 default" "$?"
+body "$ok_body"
+run --review --prompt-file "$work/prompt.txt" --out "$out" --model accounts/fireworks/routers/kimi-k3p1-pro-flex
+[ "$rc" = 0 ] && jq -e '.reasoning_effort=="none" and .max_tokens==8192' "$MOCK_DIR/request.json" >/dev/null
+check "Kimi review sends none and keeps the 8192 default" "$?"
+for glm_model in accounts/fireworks/routers/glm-5p3-flex accounts/fireworks/routers/glm-5p3-flash-flex; do
+  body "$ok_body"
+  run --review --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low" and .max_tokens==16384' "$MOCK_DIR/request.json" >/dev/null
+  check "$glm_model review sends low and 16384 tokens" "$?"
+  run --review --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model" --max-tokens 9000
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low" and .max_tokens==9000' "$MOCK_DIR/request.json" >/dev/null
+  check "$glm_model review preserves an explicit token cap" "$?"
+  run --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 0 ] && jq -e '.reasoning_effort=="low" and .max_tokens==8192' "$MOCK_DIR/request.json" >/dev/null
+  check "$glm_model without review keeps the 8192 default" "$?"
+  run --review --dry-run --preflight-above 0 --prompt-file "$work/prompt.txt" --out "$out" --model "$glm_model"
+  [ "$rc" = 0 ] && [ "$(calls)" = 0 ]
+  check "$glm_model review dry run never preflights" "$?"
+  case "$so" in *"max_tokens=16384 "*"reasoning_effort=low"*) ok "$glm_model review dry run reports effective parameters" ;; *) bad "$glm_model review dry run reports effective parameters" "$so" ;; esac
+done
+run --review --dry-run --preflight-above 0 --prompt-file "$work/prompt.txt" --out "$out"
+case "$so" in *"max_tokens=8192 "*"reasoning_effort=none"*) ok "DeepSeek Flash review dry run reports effective parameters" ;; *) bad "DeepSeek Flash review dry run reports effective parameters" "$so" ;; esac
+
+printf '== preflight ==\n'
+body '{"choices":[{"message":{"content":""},"finish_reason":"length"}]}'
+printf 'stale\n' > "$work/preflight-out.md"
+run --preflight --prompt-file "$work/does-not-exist" --out "$work/preflight-out.md"
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ] && [ ! -e "$work/preflight-out.md" ]
+check "preflight accepts empty capped content and never writes output" "$?"
+jq -e '.max_tokens==1 and .messages[0].content=="ping" and .reasoning_effort=="none"' "$MOCK_DIR/request.json" >/dev/null
+check "preflight sends only the one-token ping" "$?"
+run --preflight --model accounts/fireworks/routers/glm-5p3-flex
+[ "$rc" = 0 ] && jq -e '.max_tokens==1 and .reasoning_effort=="low"' "$MOCK_DIR/request.json" >/dev/null
+check "preflight needs no prompt or output and keeps GLM effort rules" "$?"
+
+stale_model="accounts/fireworks/routers/stale-model-flex"
+body '{"error":{"message":"model not found"}}'
+printf 'stale\n' > "$work/preflight-out.md"
+MOCK_CODE=404 run --preflight --model "$stale_model" --out "$work/preflight-out.md"
+[ "$rc" = 3 ] && [ "$(calls)" = 1 ] && [ ! -e "$work/preflight-out.md" ]
+check "preflight HTTP 404 exits 3 and writes nothing" "$?"
+case "$se" in *"HTTP 404"*"$stale_model"*) ok "preflight 404 names the status and model id" ;; *) bad "preflight 404 names the status and model id" "$se" ;; esac
+
+awk 'BEGIN { for (i = 0; i < 40000; i++) printf "x"; printf "\n" }' > "$work/large.diff"
+body '{"error":{"message":"model not found"}}'
+printf 'stale\n' > "$work/review-preflight.md"
+MOCK_CODE=404 run --review --prompt-file "$work/prompt.txt" --input-file "$work/large.diff" --out "$work/review-preflight.md" --model "$stale_model"
+[ "$rc" = 3 ] && [ "$(calls)" = 1 ] && [ ! -e "$work/review-preflight.md" ] && [ ! -e "$MOCK_DIR/request.2.json" ]
+check "default large-review preflight failure never sends the review" "$?"
+jq -e '.max_tokens==1 and .messages[0].content=="ping"' "$MOCK_DIR/request.1.json" >/dev/null
+check "large review sends the preflight first" "$?"
+case "$se" in *"HTTP 404"*"preflight failed before the review"*) ok "large-review preflight failure names both stages" ;; *) bad "large-review preflight failure names both stages" "$se" ;; esac
+
+body "$ok_body"
+run --review --preflight-above 100000 --prompt-file "$work/prompt.txt" --input-file "$work/large.diff" --out "$out"
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ] && jq -e '.max_tokens==8192' "$MOCK_DIR/request.json" >/dev/null
+check "review input below the preflight threshold sends no preflight" "$?"
+run --review --dry-run --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$out"
+exact_preflight_bytes="$(printf '%s\n' "$so" | sed -n 's/.*input_chars=\([0-9][0-9]*\).*/\1/p')"
+body "$ok_body"
+run --review --preflight-above "$exact_preflight_bytes" --prompt-file "$work/prompt.txt" --input-file "$work/pr.diff" --out "$out"
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ] && [ -n "$exact_preflight_bytes" ]
+check "review input exactly at the preflight threshold sends no preflight" "$?"
+run --preflight-above 0 --prompt-file "$work/prompt.txt" --input-file "$work/large.diff" --out "$out"
+[ "$rc" = 0 ] && [ "$(calls)" = 1 ] && jq -e '.max_tokens==8192 and (.messages[0].content != "ping")' "$MOCK_DIR/request.json" >/dev/null
+check "non-review calls never preflight even with threshold zero" "$?"
+
+printf '%s\n' '{"choices":[{"message":{"content":""},"finish_reason":"length"}]}' > "$work/preflight-seq.1"
+printf '%s\n' "$ok_body" > "$work/preflight-seq.2"
+body "$ok_body"
+MOCK_BODY_SEQUENCE_PREFIX="$work/preflight-seq" run --review --preflight-above 0 --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 0 ] && [ "$(calls)" = 2 ] && grep -q 'Verdict: PASS' "$out"
+check "preflight threshold zero probes once before a small review" "$?"
+jq -e '.max_tokens==1 and .messages[0].content=="ping"' "$MOCK_DIR/request.1.json" >/dev/null
+check "threshold-zero first request is the probe" "$?"
+jq -e '.max_tokens==8192 and (.messages[0].content|contains("Review this change."))' "$MOCK_DIR/request.2.json" >/dev/null
+check "threshold-zero second request is the review" "$?"
+run --review --preflight-above invalid --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 2 ] && [ "$(calls)" = 0 ]
+check "a non-numeric preflight threshold is a usage error" "$?"
+run --review --preflight-above -1 --prompt-file "$work/prompt.txt" --out "$out"
+[ "$rc" = 2 ] && [ "$(calls)" = 0 ]
+check "a negative preflight threshold is a usage error" "$?"
+
+body '{"choices":[{"message":{"content":"partial"},"finish_reason":"length"}],"usage":{"completion_tokens":16384}}'
+printf 'stale\n' > "$work/review-length.md"
+run --review --prompt-file "$work/prompt.txt" --out "$work/review-length.md"
+[ "$rc" = 1 ] && [ "$(calls)" = 1 ] && [ ! -e "$work/review-length.md" ]
+check "review length failure writes nothing and makes one request" "$?"
+case "$se" in *"finish_reason=length"*) ok "review length failure reports finish_reason=length" ;; *) bad "review length failure reports finish_reason=length" "$se" ;; esac
+
 printf '== success output ==\n'
 body "$ok_body"
 run --prompt-file "$work/prompt.txt" --out "$out"

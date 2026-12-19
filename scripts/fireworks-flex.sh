@@ -23,14 +23,23 @@ esac
 usage() {
   cat <<'USAGE'
 Usage: scripts/fireworks-flex.sh --prompt-file FILE --out FILE [options]
+       scripts/fireworks-flex.sh --preflight [--out FILE] [options]
 
 Sends the prompt file, then each --input-file, as one user message and writes
-the answer text to --out.
+the answer text to --out. Preflight sends only a one-token "ping" probe.
 
 Options (env in brackets):
-  --prompt-file FILE     Instructions (required)
+  --prompt-file FILE     Instructions (required except with --preflight)
   --input-file FILE      Extra text appended after the prompt; repeatable
-  --out FILE             Answer file (required); removed first thing and written only on success
+  --out FILE             Answer file (required except with --preflight);
+                         removed first thing and written only on success
+  --review               Model-check review; thinking-only GLM 5.3 routers
+                         default to 16384 tokens and reasoning_effort low
+  --preflight            Send only max_tokens 1 with the fixed prompt "ping";
+                         ignore prompt/input contents and never write --out
+  --preflight-above N    With --review, preflight when total input bytes exceed
+                         N [default 30720]; 0 always preflights; other calls
+                         never preflight
   --model ID             Model id [FIREWORKS_MODEL, default
                          accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex]
                          Also supports the Flex routers
@@ -81,8 +90,12 @@ out_file=""
 model="${FIREWORKS_MODEL:-accounts/fireworks/routers/deepseek-v4p1-flash-1017-flex}"
 service_tier="${FIREWORKS_SERVICE_TIER:-default}"
 max_tokens=8192
+max_tokens_explicit=0
 effort="none"
 effort_explicit=0
+review=0
+preflight=0
+preflight_above=30720
 # Thinking-only models that reject reasoning_effort none. For these, the
 # default effort becomes low; an explicit none is refused before any call.
 thinking_only_models="
@@ -98,8 +111,10 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     -h | --help) usage; exit 0 ;;
     --dry-run) dry=1; shift ;;
+    --review) review=1; shift ;;
+    --preflight) preflight=1; shift ;;
     --allow-length-with-content) allow_length_with_content=1; shift ;;
-    --prompt-file | --input-file | --out | --model | --service-tier | --max-tokens | --reasoning-effort)
+    --prompt-file | --input-file | --out | --model | --service-tier | --max-tokens | --reasoning-effort | --preflight-above)
       if [ "$#" -lt 2 ]; then parse_err="$1 needs a value"; break; fi
       case "$1" in
         --prompt-file) prompt_file="$2" ;;
@@ -107,8 +122,9 @@ while [ "$#" -gt 0 ]; do
         --out) out_file="$2" ;;
         --model) model="$2" ;;
         --service-tier) service_tier="$2" ;;
-        --max-tokens) max_tokens="$2" ;;
+        --max-tokens) max_tokens="$2"; max_tokens_explicit=1 ;;
         --reasoning-effort) effort="$2"; effort_explicit=1 ;;
+        --preflight-above) preflight_above="$2" ;;
       esac
       shift 2 ;;
     *) parse_err="${parse_err:-unknown option: $1}"; shift ;;
@@ -118,19 +134,23 @@ done
 # A failed run must never leave an older answer behind for a caller to use, so
 # the answer file is removed as soon as it is known, before any check that can
 # refuse. A dry run changes nothing. The answer file may not be an input file.
-[ -n "$out_file" ] || die "${parse_err:---out is required}" 2
+[ "$preflight" = 1 ] || [ -n "$out_file" ] || die "${parse_err:---out is required}" 2
 # Same string or same file (an alias such as ./a and a, or a link) is refused.
 same_file() { [ "$1" = "$2" ] || { [ -e "$1" ] && [ -e "$2" ] && [ "$1" -ef "$2" ]; }; }
-if [ -n "$prompt_file" ] && same_file "$out_file" "$prompt_file"; then die "--out must not be the prompt file" 2; fi
-if [ "${#inputs[@]}" -gt 0 ]; then
-  for f in "${inputs[@]+"${inputs[@]}"}"; do ! same_file "$out_file" "$f" || die "--out must not be an input file" 2; done
+if [ -n "$out_file" ]; then
+  if [ -n "$prompt_file" ] && same_file "$out_file" "$prompt_file"; then die "--out must not be the prompt file" 2; fi
+  if [ "${#inputs[@]}" -gt 0 ]; then
+    for f in "${inputs[@]+"${inputs[@]}"}"; do ! same_file "$out_file" "$f" || die "--out must not be an input file" 2; done
+  fi
+  [ "$dry" = 1 ] || rm -f "$out_file"
 fi
-[ "$dry" = 1 ] || rm -f "$out_file"
 [ -z "$parse_err" ] || die "$parse_err" 2
-[ -n "$prompt_file" ] || die "--prompt-file is required" 2
-[ -f "$prompt_file" ] || die "prompt file not found: $prompt_file" 2
-if [ "${#inputs[@]}" -gt 0 ]; then
-  for f in "${inputs[@]+"${inputs[@]}"}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
+if [ "$preflight" != 1 ]; then
+  [ -n "$prompt_file" ] || die "--prompt-file is required" 2
+  [ -f "$prompt_file" ] || die "prompt file not found: $prompt_file" 2
+  if [ "${#inputs[@]}" -gt 0 ]; then
+    for f in "${inputs[@]+"${inputs[@]}"}"; do [ -f "$f" ] || die "input file not found: $f" 2; done
+  fi
 fi
 # Numbers are normalized as decimal first (010 is 10, 000 is zero), so the JSON
 # below never gets a leading-zero literal and zero is refused after normalizing.
@@ -138,6 +158,9 @@ case "$max_tokens" in '' | *[!0-9]*) die "--max-tokens must be a positive intege
 [ "${#max_tokens}" -le 9 ] || die "--max-tokens is too large" 2
 max_tokens=$((10#$max_tokens))
 [ "$max_tokens" -gt 0 ] || die "--max-tokens must be a positive integer" 2
+case "$preflight_above" in '' | *[!0-9]*) die "--preflight-above must be a non-negative integer" 2 ;; esac
+[ "${#preflight_above}" -le 9 ] || die "--preflight-above is too large" 2
+preflight_above=$((10#$preflight_above))
 case "$effort" in
   none | low | medium | high) effort_json="\"$effort\"" ;;
   '' | *[!0-9]*) die "--reasoning-effort must be none, low, medium, high or a positive integer" 2 ;;
@@ -161,6 +184,9 @@ if [ "$thinking_only" = 1 ]; then
   elif [ "$effort" = none ]; then
     die "$model is thinking-only and rejects --reasoning-effort none; use low, medium, high or a positive integer" 2
   fi
+  if [ "$review" = 1 ] && [ "$max_tokens_explicit" = 0 ]; then
+    max_tokens=16384
+  fi
 fi
 case "$service_tier" in
   default | spot) ;;
@@ -179,7 +205,7 @@ case "$model" in
 esac
 command -v jq >/dev/null 2>&1 || die "jq is required" 3
 
-tmpd="$(mktemp -d)"
+tmpd="$(mktemp -d "${TMPDIR:-/tmp}/fireworks-flex.XXXXXX")"
 trap 'rm -rf "$tmpd"' EXIT
 
 # The secret patterns are policy data. An evaluator failure or an empty list
@@ -209,22 +235,29 @@ EOF_PATTERNS
 }
 
 
-{
-  cat "$prompt_file"
-  if [ "${#inputs[@]}" -gt 0 ]; then
-    for f in "${inputs[@]+"${inputs[@]}"}"; do printf '\n\n--- %s ---\n' "$(basename "$f")"; cat "$f"; done
-  fi
-} > "$tmpd/user.txt"
+request_max_tokens="$max_tokens"
+if [ "$preflight" = 1 ]; then
+  request_max_tokens=1
+  printf '%s' 'ping' > "$tmpd/user.txt"
+else
+  {
+    cat "$prompt_file"
+    if [ "${#inputs[@]}" -gt 0 ]; then
+      for f in "${inputs[@]+"${inputs[@]}"}"; do printf '\n\n--- %s ---\n' "$(basename "$f")"; cat "$f"; done
+    fi
+  } > "$tmpd/user.txt"
+fi
 
 scan_file "$tmpd/user.txt" input || exit 1
+input_bytes="$(wc -c < "$tmpd/user.txt" | tr -d ' ')"
 
 if [ "$service_tier" = spot ]; then
-  jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$max_tokens" \
+  jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$request_max_tokens" \
     --argjson effort "$effort_json" \
     '{model:$model,messages:[{role:"user",content:$user}],max_tokens:$max,temperature:0,reasoning_effort:$effort,service_tier:"spot"}' \
     > "$tmpd/request.json"
 else
-  jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$max_tokens" \
+  jq -n --arg model "$model" --rawfile user "$tmpd/user.txt" --argjson max "$request_max_tokens" \
     --argjson effort "$effort_json" \
     '{model:$model,messages:[{role:"user",content:$user}],max_tokens:$max,temperature:0,reasoning_effort:$effort}' \
     > "$tmpd/request.json"
@@ -232,13 +265,22 @@ fi
 
 if [ "$dry" = 1 ]; then
   printf '%s: dry run: model=%s service_tier=%s max_tokens=%s reasoning_effort=%s input_chars=%s; nothing sent\n' \
-    "$script" "$model" "$service_tier" "$max_tokens" "$effort" "$(wc -c < "$tmpd/user.txt" | tr -d ' ')"
+    "$script" "$model" "$service_tier" "$request_max_tokens" "$effort" "$input_bytes"
   exit 0
 fi
 
 [ -n "${FIREWORKS_API_KEY:-}" ] || die "FIREWORKS_API_KEY is not set" 3
 command -v curl >/dev/null 2>&1 || die "curl is required" 3
 base="${FIREWORKS_BASE_URL:-https://api.fireworks.ai/inference/v1}"
+
+if [ "$review" = 1 ] && [ "$preflight" != 1 ] && [ "$input_bytes" -gt "$preflight_above" ]; then
+  preflight_rc=0
+  "$0" --preflight --model "$model" --service-tier "$service_tier" --reasoning-effort "$effort" || preflight_rc=$?
+  if [ "$preflight_rc" -ne 0 ]; then
+    printf '%s: preflight failed before the review; no review request sent\n' "$script" >&2
+    exit "$preflight_rc"
+  fi
+fi
 
 emit_lib="$self_dir/lib/event-emit.sh"
 emit_started=0
@@ -346,9 +388,18 @@ if [ "$code" != 200 ]; then
   if [ "$spot_exhausted" = 1 ]; then
     die "Spot capacity unavailable after $spot_max_attempts attempts (last HTTP $code); no answer written" 3
   fi
+  if [ "$preflight" = 1 ] && [ "$code" = 404 ]; then
+    die "preflight returned HTTP 404 for model $model; stale or invalid model id" 3
+  fi
   msg="$(jq -r '.error.message // .error // empty' "$tmpd/response.json" 2>/dev/null | head -c 300 || true)"
   msg="$(redact "$msg")"
   die "provider returned HTTP $code: ${msg:-no message}" 3
+fi
+
+if [ "$preflight" = 1 ]; then
+  emit_finish_or_stop job.finished ok
+  printf '%s: preflight ok (HTTP 200) model=%s\n' "$script" "$model"
+  exit 0
 fi
 
 if ! jq -e '.choices[0].message' "$tmpd/response.json" >/dev/null 2>&1; then
