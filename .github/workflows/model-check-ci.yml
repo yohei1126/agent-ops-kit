@@ -1,0 +1,75 @@
+# Test the model-check Actions runner and the structure of the reusable
+# model-check workflow on Linux and on macOS /bin/bash 3.2. Tests use a fake
+# gh and fake lanes, so no model is called and nothing is posted. The
+# reusable workflow itself is callable only and is not run here. A separate
+# workflow keeps the dev-loop-gate.yml file lists free of merge conflicts.
+name: Model check CI
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - .github/workflows/model-check-ci.yml
+      - .github/workflows/model-check.yml
+      - policy/**
+      - scripts/model-check-actions.sh
+      - scripts/model-check-route.sh
+      - scripts/post-review-comment.sh
+      - scripts/policy-eval.sh
+      - scripts/lib/policy-eval.sh
+      - scripts/review-scope.sh
+      - scripts/lib/review-scope.sh
+      - scripts/tests/test_model_check_actions.sh
+  pull_request:
+    paths:
+      - .github/workflows/model-check-ci.yml
+      - .github/workflows/model-check.yml
+      - policy/**
+      - scripts/model-check-actions.sh
+      - scripts/model-check-route.sh
+      - scripts/post-review-comment.sh
+      - scripts/policy-eval.sh
+      - scripts/lib/policy-eval.sh
+      - scripts/review-scope.sh
+      - scripts/lib/review-scope.sh
+      - scripts/tests/test_model_check_actions.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: model-check-actions
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax
+        run: for f in scripts/model-check-actions.sh scripts/tests/test_model_check_actions.sh; do bash -n "$f"; done
+
+      - name: Run shellcheck
+        run: shellcheck -x scripts/model-check-actions.sh scripts/tests/test_model_check_actions.sh
+
+      - name: Run model-check Actions tests
+        run: bash scripts/tests/test_model_check_actions.sh
+
+  macos:
+    name: model-check-actions-macos
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        # v5.1.0. The repository requires a full commit SHA.
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      - name: Check shell syntax with bash 3.2
+        run: for f in scripts/model-check-actions.sh scripts/tests/test_model_check_actions.sh; do /bin/bash -n "$f"; done
+
+      - name: Run model-check Actions tests with bash 3.2
+        run: /bin/bash scripts/tests/test_model_check_actions.sh

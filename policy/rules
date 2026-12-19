@@ -667,6 +667,13 @@ action=gemini-batch.model
 resource=gemini-3.8-flash
 when=job=summary
 
+id=gbatch.allow.model.check-flash
+effect=permit
+principal=*
+action=gemini-batch.model
+resource=gemini-3.8-flash
+when=job=check-flash
+
 # gemini-batch.author: may this author login represent the repository owner
 # login? Default deny. The same login always may (user-owned repos), and an
 # explicit owner-to-author mapping may list one login for an organization
