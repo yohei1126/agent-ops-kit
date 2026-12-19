@@ -209,7 +209,7 @@ tier_json="$("$route" tier --diff-file "$diff_file" --ci-state "$ci_state" 2>/de
 tier="$(printf '%s' "$tier_json" | jq -r '.tier // "full"' 2>/dev/null || printf 'full')"
 tier_reason="$(printf '%s' "$tier_json" | jq -r '.reason // "tier check failed (fail closed)"' 2>/dev/null || printf 'tier check failed (fail closed)')"
 sec="$(printf '%s' "$tier_json" | jq -r '.security_sensitive // 0' 2>/dev/null || printf '0')"
-case "$sec" in 0|1) ;; *) sec=0 ;; esac
+case "$sec" in true|1) sec=1 ;; *) sec=0 ;; esac
 case "$tier" in
   skip) skip "tier skip: $tier_reason" ;;
   light|full) ;;

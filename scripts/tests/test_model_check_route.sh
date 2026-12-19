@@ -283,6 +283,18 @@ case "${1:-} ${2:-}" in
   "pr list") case "$*" in *yohei1126/agent-ops-kit*) cat "$m/prs.json" ;; *) echo "[]" ;; esac ;;
   "pr view") cat "$m/view-$3.json" ;;
   "pr diff") cat "$m/diff-$3.txt" ;;
+  "pr comment")
+    body_file=""
+    logged_args="$*"
+    pr_number="$3"
+    while [ "$#" -gt 0 ]; do
+      if [ "$1" = "--body-file" ]; then body_file="$2"; shift; fi
+      shift
+    done
+    cp "$body_file" "$m/comment-$pr_number.md"
+    printf '%s\n' "$logged_args" >> "$m/comments.log"
+    printf 'https://example.invalid/comment\n'
+    ;;
   *) echo "gh: unexpected $*" >&2; exit 1 ;;
 esac
 EOF
@@ -302,7 +314,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 if [ "$method" = GET ]; then
-  printf '{"models":[{"name":"models/gemini-4-argon","supportedGenerationMethods":["batchGenerateContent"]},{"name":"models/gemini-3.8-flash","supportedGenerationMethods":["batchGenerateContent"]}]}\n' > "$outf"
+  case "$url" in
+    *batches/*) cat "$m/batch-state.json" > "$outf" ;;
+    *) printf '{"models":[{"name":"models/gemini-4-argon","supportedGenerationMethods":["batchGenerateContent"]},{"name":"models/gemini-3.8-flash","supportedGenerationMethods":["batchGenerateContent"]}]}\n' > "$outf" ;;
+  esac
 else
   case "$url" in
     *gemini-3.8-flash*) cp "$body" "$m/submit-flash.json" ;;
@@ -438,6 +453,87 @@ expect_jq "zero-chunk flash: valid item is submitted" "$(cat "$case_b_state/item
 jq -e --arg k "$key_b_good" '.batch.input_config.requests.requests as $r | ($r|length) > 0 and all($r[]; .metadata.key|startswith($k + "__chunk"))' "$case_b_mock/submit-flash.json" >/dev/null; check "zero-chunk flash: batch contains only valid item chunks" "$?"
 jq -e --arg k "$key_b_good" '.reserved_requests as $r | ($r|length) > 0 and all($r[]; .key|startswith($k + "__chunk"))' "$case_b_state"/batches/*.json >/dev/null; check "zero-chunk flash: submitted request record excludes empty item" "$?"
 
+flash_key="$(jq -r .key "$it12")"
+run_flash_gb() {
+  MOCK_DIR="$flash_mock" GEMINI_API_KEY="test-key-0123456789" GEMINI_BATCH_NOW=1798000000 GEMINI_BATCH_THRESHOLD=1 GEMINI_BATCH_BUDGET_FILE="$work/budget" PATH="$fake_bin:$PATH" bash "$gb_script" --state "$flash_state" "$1"
+}
+setup_flash_case() {
+  local name="$1" f
+  flash_state="$work/$name-state"
+  flash_mock="$work/$name-mock"
+  mkdir -p "$flash_state/items" "$flash_mock"
+  cp "$mock_dir/view-12.json" "$flash_mock/view-12.json"
+  cp "$work/large.diff" "$flash_mock/diff-12.txt"
+  jq '.status="queued" | del(.batch, .lane, .chunks)' "$it12" > "$flash_state/items/$flash_key.json"
+  : > "$flash_mock/comments.log"
+  run_flash_gb submit > "$work/$name-submit.out" 2> "$work/$name-submit.err"
+  flash_submit_rc=$?
+  flash_item="$flash_state/items/$flash_key.json"
+  flash_batch=""
+  for f in "$flash_state"/batches/*.json; do
+    [ -e "$f" ] && flash_batch="$f"
+  done
+  return "$flash_submit_rc"
+}
+
+setup_flash_case flash-success
+check "flash success: large diff submits" "$?" "$(cat "$work/flash-success-submit.err")"
+flash_chunks="$(jq -r .chunks "$flash_item")"
+jq -e --arg k "$flash_key" --argjson n "$flash_chunks" '
+  .batch.input_config.requests.requests as $r |
+  ($r | length) == $n and $n >= 2 and all($r[]; .metadata.key | startswith($k + "__chunk"))
+' "$flash_mock/submit-flash.json" >/dev/null
+check "flash success: batch has two or more chunk keys" "$?"
+jq -n --slurpfile s "$flash_mock/submit-flash.json" '
+  {done:true,metadata:{state:"JOB_STATE_SUCCEEDED"},response:{inlinedResponses:{inlinedResponses:[
+    $s[0].batch.input_config.requests.requests | to_entries[] |
+    {metadata:{key:.value.metadata.key},response:{candidates:[{finishReason:"STOP",content:{parts:[{text:("chunk-" + ((.key + 1) | tostring) + "-marker")}]}}]}}
+  ]}}}
+' > "$flash_mock/batch-state.json"
+run_flash_gb poll > "$work/flash-success-poll.out" 2> "$work/flash-success-poll.err"
+expect_jq "flash success: poll marks batch done" "$(cat "$flash_batch")" ".status" "done"
+run_flash_gb post > "$work/flash-success-post.out" 2> "$work/flash-success-post.err"
+expect_jq "flash success: item is posted" "$(cat "$flash_item")" ".status" "posted"
+expect_jq "flash success: batch is posted" "$(cat "$flash_batch")" ".status" "posted"
+[ "$(wc -l < "$flash_mock/comments.log" | tr -d ' ')" = 1 ] && [ -f "$flash_mock/comment-12.md" ]
+check "flash success: exactly one comment is posted" "$?"
+expected_order=""
+order_labels_ok=1
+i=1
+while [ "$i" -le "$flash_chunks" ]; do
+  expected_order="${expected_order}chunk-$i-marker "
+  grep -q "^Chunk $i of $flash_chunks:$" "$flash_mock/comment-12.md" || order_labels_ok=0
+  i=$((i + 1))
+done
+actual_order="$(grep -o 'chunk-[0-9][0-9]*-marker' "$flash_mock/comment-12.md" | tr '\n' ' ')"
+[ "$actual_order" = "$expected_order" ] && [ "$order_labels_ok" = 1 ]
+check "flash success: every chunk text appears in numeric order" "$?" "want=$expected_order got=$actual_order"
+
+setup_flash_case flash-partial
+check "flash partial: large diff submits" "$?" "$(cat "$work/flash-partial-submit.err")"
+partial_chunks="$(jq -r .chunks "$flash_item")"
+jq -n --slurpfile s "$flash_mock/submit-flash.json" '
+  {done:true,metadata:{state:"JOB_STATE_SUCCEEDED"},response:{inlinedResponses:{inlinedResponses:[
+    $s[0].batch.input_config.requests.requests | to_entries[] |
+    {metadata:{key:.value.metadata.key},response:{candidates:[{finishReason:(if .key == 1 then "MAX_TOKENS" else "STOP" end),content:{parts:[{text:("chunk-" + ((.key + 1) | tostring) + "-marker")}]}}]}}
+  ]}}}
+' > "$flash_mock/batch-state.json"
+run_flash_gb poll > "$work/flash-partial-poll.out" 2> "$work/flash-partial-poll.err"
+run_flash_gb post > "$work/flash-partial-post.out" 2> "$work/flash-partial-post.err"
+expect_jq "flash partial: item fails without a clean chunk" "$(cat "$flash_item")" ".status" "failed"
+expect_jq "flash partial: failure names the missing clean chunk" "$(cat "$flash_item")" ".reason" "no clean response for chunk 2 of $partial_chunks"
+[ ! -s "$flash_mock/comments.log" ] && [ ! -e "$flash_mock/comment-12.md" ]
+check "flash partial: no partial review is posted" "$?"
+
+setup_flash_case flash-failed
+check "flash failure: large diff submits" "$?" "$(cat "$work/flash-failed-submit.err")"
+printf '{"done":true,"metadata":{"state":"JOB_STATE_FAILED"}}\n' > "$flash_mock/batch-state.json"
+run_flash_gb poll > "$work/flash-failed-poll.out" 2> "$work/flash-failed-poll.err"
+expect_jq "flash failure: poll marks batch failed" "$(cat "$flash_batch")" ".status" "failed"
+expect_jq "flash failure: mapped item is failed" "$(cat "$flash_item")" ".status" "failed"
+[ ! -s "$flash_mock/comments.log" ]
+check "flash failure: no comment is posted" "$?"
+
 # ==========================================================================
 # 6. Advisory vs blocking result classification (classify-result)
 # ==========================================================================
@@ -456,6 +552,26 @@ printf 'Finding (major): auth bypass vulnerability allows unauthenticated access
 out="$(bash "$route_script" classify-result --tier full --ci-state green --security-sensitive 1 --result-file "$work/res-sec.txt")"
 expect_jq "classify-result: full-tier security finding not contradicting CI is blocking" "$out" ".disposition" "blocking"
 expect_jq "classify-result: full-tier security finding blocking=true" "$out" ".blocking" "true"
+
+printf 'Findings: 0 blocker, 0 major, 0 minor, 0 nit.\nVerdict: PASS\n' > "$work/res-zero-summary.txt"
+out="$(bash "$route_script" classify-result --tier full --ci-state green --security-sensitive 1 --result-file "$work/res-zero-summary.txt")"
+expect_jq "classify-result: zero summary is advisory on a sensitive tier" "$out" ".disposition" "advisory"
+expect_jq "classify-result: zero summary blocking=false" "$out" ".blocking" "false"
+
+printf 'Findings: 0 blocker, 0 major, 0 minor, 0 nit.\nNo auth changes.\nVerdict: PASS\n' > "$work/res-zero-summary.txt"
+out="$(bash "$route_script" classify-result --tier full --ci-state green --result-file "$work/res-zero-summary.txt")"
+expect_jq "classify-result: security word without a finding stays advisory" "$out" ".disposition" "advisory"
+expect_jq "classify-result: security word without a finding blocking=false" "$out" ".blocking" "false"
+
+printf 'Findings: 1 blocker, 0 major, 0 minor, 0 nit.\nblocker - src/file.sh:3: unchecked boundary\nVerdict: FIX\n' > "$work/res-nonzero-blocker.txt"
+out="$(bash "$route_script" classify-result --tier full --ci-state green --security-sensitive 1 --result-file "$work/res-nonzero-blocker.txt")"
+expect_jq "classify-result: nonzero blocker summary is blocking" "$out" ".disposition" "blocking"
+expect_jq "classify-result: nonzero blocker summary blocking=true" "$out" ".blocking" "true"
+
+printf 'Findings: 0 blocker, 1 major, 0 minor, 0 nit.\nmajor - x: security issue\nVerdict: FIX\n' > "$work/res-nonzero-major.txt"
+out="$(bash "$route_script" classify-result --tier full --ci-state green --security-sensitive 1 --result-file "$work/res-nonzero-major.txt")"
+expect_jq "classify-result: nonzero major summary is blocking" "$out" ".disposition" "blocking"
+expect_jq "classify-result: nonzero major summary blocking=true" "$out" ".blocking" "true"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -1215,6 +1215,15 @@ poll_outcome() {
   esac
 }
 
+batch_item_keys() {
+  local b="$1"
+  if [ "$(jq -r .job "$b")" = check-flash ]; then
+    jq -r '[.keys[] | sub("__chunk[0-9]+$"; "")] | unique[]' "$b"
+  else
+    jq -r '.keys[]' "$b"
+  fi
+}
+
 cmd_poll() {
   local b outcome st reason code name key f bjob
   for b in "$state"/batches/*.json; do
@@ -1236,7 +1245,7 @@ cmd_poll() {
         jset "$b" '.status="done"'
         bjob="$(jq -r .job "$b")"
         case "$bjob" in
-          check) ;;
+          check | check-flash) ;;
           summary) finish_slot_batch "$b" ;;
           *) finish_weekly "$b" ;;
         esac
@@ -1251,7 +1260,7 @@ cmd_poll() {
         st="$(jq -r '.metadata.state // ""' "$tmpd/poll.json")"
         reason="${st:-done with error}"
         jset "$b" '.status="failed"|.reason=$s' --arg s "$reason"
-        for key in $(jq -r '.keys[]' "$b"); do
+        for key in $(batch_item_keys "$b"); do
           f="$state/items/$key.json"; [ -f "$f" ] && jset "$f" '.status="failed"|.reason=$s' --arg s "$reason"
         done
         log "batch $(jq -r .id "$b") $reason" >&2
@@ -1328,7 +1337,11 @@ post_item() { # ITEMFILE BATCHFILE
   owner="$(printf '%s' "${repo%%/*}" | tr '[:upper:]' '[:lower:]')"
   marker="gemini-batch-head: $head"
   repo_ok "$repo" || { jset "$f" '.status="failed"|.reason="repo not public allowlisted or opted in"'; return 0; }
-  if ! text="$(resp_text "${b%.json}.response.json" "$key")"; then jset "$f" '.status="failed"|.reason="no clean response"'; return 0; fi
+  if [ "$#" -ge 3 ]; then
+    text="$3"
+  elif ! text="$(resp_text "${b%.json}.response.json" "$key")"; then
+    jset "$f" '.status="failed"|.reason="no clean response"'; return 0
+  fi
   view="$(gh pr view "$pr" -R "$repo" --json headRefOid,isDraft,state,author,isCrossRepository,comments 2>/dev/null)" || { log "pr view failed for $repo#$pr; retry later" >&2; return 0; }
   if [ "$(printf '%s' "$view" | jq -r .headRefOid)" != "$head" ]; then jset "$f" '.status="skipped"|.reason="head changed"'; return 0; fi
   # A comment for this head counts as posted already when its author is
@@ -1363,18 +1376,52 @@ post_item() { # ITEMFILE BATCHFILE
   fi
 }
 
+post_flash_item() {
+  local f="$1" b="$2" key chunks cidx ckey text combined=""
+  key="$(jq -r .key "$f")"
+  [ "$(jq -r .status "$f")" = submitted ] || return 0
+  chunks="$(jq -r '.chunks // 0' "$f")"
+  case "$chunks" in
+    '' | *[!0-9]* | 0)
+      jset "$f" '.status="failed"|.reason="invalid chunk count"'
+      return 0
+      ;;
+  esac
+  cidx=1
+  while [ "$cidx" -le "$chunks" ]; do
+    ckey="${key}__chunk$cidx"
+    if ! text="$(resp_text "${b%.json}.response.json" "$ckey")"; then
+      jset "$f" '.status="failed"|.reason=$r' --arg r "no clean response for chunk $cidx of $chunks"
+      return 0
+    fi
+    if [ "$chunks" -eq 1 ]; then
+      combined="$text"
+    else
+      [ -z "$combined" ] || combined="$combined
+"
+      combined="${combined}Chunk $cidx of $chunks:
+$text"
+    fi
+    cidx=$((cidx + 1))
+  done
+  post_item "$f" "$b" "$combined"
+}
+
 cmd_post() {
-  local b key f open
+  local b key f open job
   for b in "$state"/batches/*.json; do
     [ -e "$b" ] || continue
     case "$b" in *.response.json) continue ;; esac
-    [ "$(jq -r .job "$b")" = check ] || continue
+    job="$(jq -r .job "$b")"
+    case "$job" in check | check-flash) ;; *) continue ;; esac
     [ "$(jq -r .status "$b")" = "done" ] || continue
-    for key in $(jq -r '.keys[]' "$b"); do
-      f="$state/items/$key.json"; [ -f "$f" ] && post_item "$f" "$b"
+    for key in $(batch_item_keys "$b"); do
+      f="$state/items/$key.json"
+      [ -f "$f" ] || continue
+      if [ "$job" = check-flash ]; then post_flash_item "$f" "$b"; else post_item "$f" "$b"; fi
     done
     open=0
-    for key in $(jq -r '.keys[]' "$b"); do
+    for key in $(batch_item_keys "$b"); do
       [ "$(jq -r .status "$state/items/$key.json" 2>/dev/null || echo gone)" = submitted ] && open=1
     done
     [ "$open" = 0 ] && [ "$dry" = 0 ] && jset "$b" '.status="posted"'

@@ -99,6 +99,7 @@ kimi_ok='printf "Findings: 0 blocker, 0 major, 0 minor, 0 nit\nVerdict: PASS\n" 
 # shellcheck disable=SC2016
 flash_ok='printf "Findings: 0 blocker, 0 major, 1 minor, 0 nit\nminor: flash lane\nVerdict: PASS\n" > "$MODEL_CHECK_OUT"'
 kimi_len='echo finish_reason=length >&2; exit 65'
+kimi_major="printf 'Findings: 0 blocker, 1 major, 0 minor, 0 nit.\nmajor - keys.sh:3: loop bound is off by one\nVerdict: FIX\n' > \"\$MODEL_CHECK_OUT\""
 kimi_calls="$work/kimi.calls"
 
 run_n=0
@@ -249,6 +250,30 @@ printf '+token = "ghp_%s"\n' "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789" >> "$state/d
 MODEL_CHECK_KIMI_CMD="$kimi_ok" run_mc
 expect_eq "secret in diff exit 1" "$rc" 1
 expect_eq "secret in diff posts nothing" "$(posted_count)" 0
+
+reset_state
+sed 's#src/app.sh#src/crypto/keys.sh#g' "$state/diff" > "$state/diff.next"
+mv "$state/diff.next" "$state/diff"
+MODEL_CHECK_KIMI_CMD="$kimi_major" run_mc --ci-state green
+expect_eq "sensitive diff with major finding posts" "$(status_of)" posted
+expect_eq "sensitive diff with major finding posts once" "$(posted_count)" 1
+if grep -q 'Disposition: blocking' "$state/posted/0.md"; then
+  ok "JSON security boolean makes a real major finding blocking"
+else
+  bad "JSON security boolean makes a real major finding blocking" "$(cat "$state/posted/0.md" 2>/dev/null)"
+fi
+
+reset_state
+sed 's#src/app.sh#src/crypto/keys.sh#g' "$state/diff" > "$state/diff.next"
+mv "$state/diff.next" "$state/diff"
+MODEL_CHECK_KIMI_CMD="$kimi_ok" run_mc --ci-state green
+expect_eq "sensitive diff with clean result posts" "$(status_of)" posted
+expect_eq "sensitive diff with clean result posts once" "$(posted_count)" 1
+if grep -q 'Disposition: advisory' "$state/posted/0.md"; then
+  ok "zero-count clean summary stays advisory on a sensitive diff"
+else
+  bad "zero-count clean summary stays advisory on a sensitive diff" "$(cat "$state/posted/0.md" 2>/dev/null)"
+fi
 
 # 15. The script never approves, merges, labels, edits or deletes.
 if grep -Eq 'pr (review|merge|edit|ready)|--add-label|--remove-label|api .*(DELETE|PATCH)|DELETE|PATCH' "$mc"; then

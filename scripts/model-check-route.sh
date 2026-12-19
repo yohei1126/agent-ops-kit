@@ -820,7 +820,19 @@ EOF
 
   if [ -n "$result_file" ]; then
     [ -r "$result_file" ] || die "classify-result: result file not readable: $result_file" 2
-    if LC_ALL=C grep -Eiq '(^|[^[:alnum:]_])(blocker|major|critical|high)([^[:alnum:]_]|$)' "$result_file"; then
+    if LC_ALL=C awk '
+      {
+        line = tolower($0)
+        if (line ~ /^[[:space:]*#-]*findings:/) {
+          while (match(line, /(^|[^[:alnum:]_])0+[[:space:]]+(blocker|major|critical|high)([^[:alnum:]_]|$)/)) {
+            line = substr(line, 1, RSTART - 1) " " substr(line, RSTART + RLENGTH)
+          }
+          print line
+        } else {
+          print $0
+        }
+      }
+    ' "$result_file" | LC_ALL=C grep -Eiq '(^|[^[:alnum:]_])(blocker|major|critical|high)([^[:alnum:]_]|$)'; then
       has_major_or_blocker=1
     fi
     if [ "$ci_state" = "green" ] && [ "$has_major_or_blocker" = 1 ]; then
