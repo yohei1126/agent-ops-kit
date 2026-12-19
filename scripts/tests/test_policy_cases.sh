@@ -69,7 +69,7 @@ while IFS="$tab" read -r name action resource attrs expected rule_id || [ -n "$n
   esac
 
   : > "$err_file"
-  out="$(bash "$policy_eval" "${args[@]}" 2>"$err_file")"
+  out="$(bash "$policy_eval" "${args[@]+"${args[@]}"}" 2>"$err_file")"
   status=$?
   err="$(cat "$err_file")"
 

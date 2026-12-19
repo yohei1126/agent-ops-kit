@@ -956,7 +956,7 @@ patterns=(
   'mktemp'
   '(^|[^[:alpha:]])rm[[:space:]]+-[rf]'
 )
-for pattern in "${patterns[@]}"; do
+for pattern in "${patterns[@]+"${patterns[@]}"}"; do
   if grep -Eq -- "$pattern" "$check"; then
     bad "source: forbidden form absent: $pattern" "matched in the script"
   else

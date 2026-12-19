@@ -353,13 +353,13 @@ EOF
   (
     cd "$home" || exit 1
     if [ "$impl" = new ]; then
-      exec env -i "${env_args[@]}" /bin/bash "$launcher" --config "$config_file" \
+      exec env -i "${env_args[@]+"${env_args[@]}"}" /bin/bash "$launcher" --config "$config_file" \
         --lane "$scenario" --as maintainer -- "$@"
     elif [ "$impl" = adapter ]; then
-      exec env -i "${env_args[@]}" /bin/bash "$launcher" --mode review \
+      exec env -i "${env_args[@]+"${env_args[@]}"}" /bin/bash "$launcher" --mode review \
         --model gemini-4-carbon-medium --dry-run -- "$@"
     else
-      exec env -i "${env_args[@]}" /bin/bash "$launcher" "$@"
+      exec env -i "${env_args[@]+"${env_args[@]}"}" /bin/bash "$launcher" "$@"
     fi
   ) >"$dest.stdout" 2>"$dest.stderr"
   status=$?

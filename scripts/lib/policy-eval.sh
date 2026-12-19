@@ -258,7 +258,7 @@ policy_eval_attr_get() {
 
   policy_eval_attr_value=""
   if [ "${#policy_eval_attr_list[@]}" -gt 0 ]; then
-    for entry in "${policy_eval_attr_list[@]}"; do
+    for entry in "${policy_eval_attr_list[@]+"${policy_eval_attr_list[@]}"}"; do
       case "$entry" in
         "$want"=*)
           policy_eval_attr_value="${entry#*=}"
