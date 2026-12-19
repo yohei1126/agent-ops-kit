@@ -225,7 +225,7 @@ load_and_validate_slots() {
     elif (has("jobs")|not) then "missing jobs"
     elif (.utc_offset_minutes | (type!="number" or floor!=. or .<-720 or .>840)) then "utc_offset_minutes must be an integer in [-720, 840]"
     elif (.latency_window_minutes | (type!="number" or floor!=. or .<1 or .>1440)) then "latency_window_minutes must be an integer in [1, 1440]"
-    elif (.slots | (type!="object" or (keys|length)<1 or (keys|length)>2)) then "slots must be an object with 1 or 2 entries"
+    elif (.slots | (type!="object" or (keys|length)<1 or (keys|length)>4)) then "slots must be an object with 1 to 4 entries"
     elif (.jobs | type!="array") then "jobs must be an array"
     elif (has("excluded") and (.excluded | type!="array")) then "excluded must be an array"
     else "" end' "$SLOTS_FILE")"

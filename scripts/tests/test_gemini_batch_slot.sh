@@ -238,6 +238,33 @@ jq '.slots.morning = "25:99"' "$SLOTS_USE" > "$CFG_DIR/bad-time.json"
 SLOTS_USE="$CFG_DIR/bad-time.json" gb plan
 [ "$rc" = 2 ]; check "plan exits 2 on bad slot time" "$?"
 
+# --- slot count bounds: 1 to 4 accepted, 0 and 5+ rejected ---
+new_case
+jq '.slots.afternoon = "14:00"' "$SLOTS_USE" > "$CFG_DIR/three-slots.json"
+SLOTS_USE="$CFG_DIR/three-slots.json" gb plan
+[ "$rc" = 0 ]; check "plan accepts 3 slots" "$?"
+
+new_case
+jq '.slots = {morning:"06:00",midday:"11:00",afternoon:"14:00",evening:"20:00"}' "$SLOTS_USE" > "$CFG_DIR/four-slots.json"
+SLOTS_USE="$CFG_DIR/four-slots.json" gb plan
+[ "$rc" = 0 ]; check "plan accepts 4 slots" "$?"
+
+new_case
+jq '.slots = {morning:"06:00"} | .jobs = [.jobs[] | select(.slot == "morning")]' "$SLOTS_USE" > "$CFG_DIR/one-slot.json"
+SLOTS_USE="$CFG_DIR/one-slot.json" gb plan
+[ "$rc" = 0 ]; check "plan accepts 1 slot" "$?"
+
+new_case
+jq '.slots = {}' "$SLOTS_USE" > "$CFG_DIR/zero-slots.json"
+SLOTS_USE="$CFG_DIR/zero-slots.json" gb plan
+[ "$rc" = 2 ]; check "plan exits 2 on 0 slots" "$?"
+
+new_case
+jq '.slots = {morning:"06:00",midday:"10:00",afternoon:"14:00",evening:"18:00",night:"21:00"}' "$SLOTS_USE" > "$CFG_DIR/five-slots.json"
+SLOTS_USE="$CFG_DIR/five-slots.json" gb plan
+[ "$rc" = 2 ]; check "plan exits 2 on 5 slots" "$?"
+case "$err" in *"1 to 4 entries"*) ok "5-slot error names the 1 to 4 range" ;; *) bad "5-slot error names the 1 to 4 range" "$err" ;; esac
+
 # duplicate id -> exit 2
 new_case
 jq '.jobs += [.jobs[0]]' "$SLOTS_USE" > "$CFG_DIR/bad-dup.json"
