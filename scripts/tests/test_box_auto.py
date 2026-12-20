@@ -20,7 +20,7 @@ from pathlib import Path
 SCRIPTS = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(SCRIPTS))
 
-import box_auto  # noqa: E402
+import box_auto
 
 STRATEGIES = ["direct_edit", "plan_then_build", "needs_clarification"]
 
