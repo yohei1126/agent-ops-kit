@@ -1,0 +1,37 @@
+{
+  "_comment": "Example lane catalog for scripts/box_auto.py. Copy it outside the kit checkout and edit names, strengths, availability, and peak windows for your environment. Higher strength is stronger; ties keep file order.",
+  "timezone": "UTC",
+  "peak_windows": [
+    {
+      "start": "09:00",
+      "end": "17:00",
+      "days": ["mon", "tue", "wed", "thu", "fri"]
+    }
+  ],
+  "lanes": [
+    {
+      "name": "opencode",
+      "strength": 30,
+      "description": "Local OpenCode lane with nexus-fireworks/auto.",
+      "peak_restricted": false,
+      "available": true,
+      "exhausted": false
+    },
+    {
+      "name": "goat",
+      "strength": 20,
+      "description": "Box Command Code lane, restricted to off-peak hours.",
+      "peak_restricted": true,
+      "available": true,
+      "exhausted": false
+    },
+    {
+      "name": "fireworks",
+      "strength": 10,
+      "description": "Pay-per-use Fireworks fallback lane.",
+      "peak_restricted": false,
+      "available": true,
+      "exhausted": false
+    }
+  ]
+}

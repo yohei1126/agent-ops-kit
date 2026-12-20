@@ -390,6 +390,25 @@ The target repository comes from `--repo`, `AGENT_TASK_REPO`, or the local
 `agent:<name>` label requires `--create-label`; without that flag the script
 fails and creates nothing.
 
+## Route box-auto issues
+
+[`box-auto.sh`](box-auto.sh) wraps [`box_auto.py`](box_auto.py), a CLI and
+reusable module that filters box lanes with a deterministic peak, availability,
+and quota gate, then asks `gemini-decision-2` one typed Decisions API request
+for the implementation strategy, eligible lane, risk, ambiguity, and
+complexity. It emits a JSON decision artifact and Markdown summary, fails
+closed on missing `GEMINI_API_KEY`, invalid input, or API errors, and reads
+GitHub only with `gh issue view`. `--dry-run` and `--mock-response` make no
+network call. Tests mock every HTTP response.
+
+```bash
+scripts/box-auto.sh --issue-file issue.json --mock-response response.json
+scripts/box-auto.sh --repo OWNER/REPO --issue 123 --lanes-file lanes.json
+```
+
+See [`../docs/box-auto.md`](../docs/box-auto.md) for the lane schema, fallback
+rules, and output fields.
+
 ## Check rate limiting on one URL
 
 [`rate-limit-check.sh`](rate-limit-check.sh) sends a sequential burst to one URL
