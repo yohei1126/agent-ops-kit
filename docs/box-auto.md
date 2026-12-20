@@ -95,6 +95,10 @@ reports `complexity` as `1 + score` in the 1 to 5 range and
 `complexity_level` as the rounded 1 to 5 level. The response parser requires
 typed answers, valid option ids, probabilities in `[0, 1]`, confidence in
 `[0, 1]`, and valid usage counts. Malformed or partial responses fail closed.
+The optional `legend` on a `score` answer is accepted both as a list of level
+labels and as the live API's object mapping the 0-based level index to its
+label, and is preserved as received; any other `legend` shape fails with the
+field name and the received JSON type, and no error prints the API key.
 
 ## Fallback rules
 

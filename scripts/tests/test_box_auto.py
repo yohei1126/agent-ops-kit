@@ -572,6 +572,111 @@ class RequestAndResponseTests(BoxAutoTestCase):
         )
         self.assertEqual(parsed["complexity"]["probabilities"]["2"], 0.4)
 
+    def test_score_legend_accepts_list_form(self) -> None:
+        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        legend = [
+            "Trivial: a one-line change.",
+            "Simple: one file with clear steps.",
+            "Moderate: a few files plus tests.",
+            "Large: cross-cutting changes.",
+            "Risky: touches locks, auth, or CI.",
+        ]
+        response["answers"]["complexity"]["legend"] = list(legend)
+        parsed, _ = box_auto.parse_response(
+            response, ["opencode", "goat"], include_lane_choice=True
+        )
+        self.assertEqual(parsed["complexity"]["legend"], legend)
+        self.assertEqual(parsed["complexity"]["score"], 2.0)
+
+    def test_score_legend_accepts_object_form(self) -> None:
+        # The live Decisions API on gemini-decision-2 returns legend as an
+        # object keyed by the 0-based level index, not a list.
+        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        legend = {
+            "0": "Trivial: a one-line change.",
+            "1": "Simple: one file with clear steps.",
+            "2": "Moderate: a few files plus tests.",
+        }
+        response["answers"]["complexity"]["legend"] = dict(legend)
+        parsed, _ = box_auto.parse_response(
+            response, ["opencode", "goat"], include_lane_choice=True
+        )
+        self.assertEqual(parsed["complexity"]["legend"], legend)
+        self.assertEqual(parsed["complexity"]["score"], 2.0)
+
+    def test_score_legend_defaults_to_none_when_absent(self) -> None:
+        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        parsed, _ = box_auto.parse_response(
+            response, ["opencode", "goat"], include_lane_choice=True
+        )
+        self.assertIsNone(parsed["complexity"]["legend"])
+
+    def test_score_legend_rejects_unexpected_shapes_with_type_diagnostics(self) -> None:
+        valid = make_response(lanes=["opencode", "goat"], lane="opencode")
+        cases = [
+            ("number", 3),
+            ("string", "0: trivial"),
+            ("boolean", True),
+            ("list with non-string items", ["trivial", 2]),
+            ("dict with non-string values", {"0": "trivial", "1": 2}),
+        ]
+        for label, legend in cases:
+            with self.subTest(label=label):
+                response = json.loads(json.dumps(valid))
+                response["answers"]["complexity"]["legend"] = legend
+                with self.assertRaises(box_auto.ApiError) as ctx:
+                    box_auto.parse_response(
+                        response, ["opencode", "goat"], include_lane_choice=True
+                    )
+                message = str(ctx.exception)
+                self.assertIn("complexity.legend", message)
+                self.assertIn("got ", message)
+
+    def test_parse_error_diagnostics_do_not_leak_the_api_key(self) -> None:
+        lanes = self.lanes_file(self.default_lanes())
+        issue = self.issue_file()
+        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response["answers"]["complexity"]["legend"] = 42
+        code, out, err = self.run_main(
+            ["--issue-file", str(issue), "--lanes-file", str(lanes)],
+            env=base_env(GEMINI_API_KEY="test-secret-key-value"),
+            transport=self.capture_transport(response),
+        )
+        self.assertEqual(code, 1)
+        self.assertIn("complexity.legend", err)
+        self.assertIn("got number", err)
+        self.assertNotIn("test-secret-key-value", err)
+
+    def test_other_answer_type_mismatches_report_json_types(self) -> None:
+        valid = make_response(lanes=["opencode", "goat"], lane="opencode")
+        cases = [
+            (
+                "missing answer",
+                lambda response: response["answers"].pop("high_risk_change"),
+            ),
+            (
+                "wrong answer type",
+                lambda response: response["answers"]["implementation_strategy"].update(
+                    {"type": "noul"}
+                ),
+            ),
+            (
+                "wrong probability shape",
+                lambda response: response["answers"]["selected_lane"].update(
+                    {"probabilities": ["opencode", "goat"]}
+                ),
+            ),
+        ]
+        for label, mutate in cases:
+            with self.subTest(label=label):
+                response = json.loads(json.dumps(valid))
+                mutate(response)
+                with self.assertRaises(box_auto.ApiError) as ctx:
+                    box_auto.parse_response(
+                        response, ["opencode", "goat"], include_lane_choice=True
+                    )
+                self.assertIn("got ", str(ctx.exception))
+
     def test_response_parsing_rejects_malformed_payloads(self) -> None:
         valid = make_response(lanes=["opencode", "goat"], lane="opencode")
         parsed, _ = box_auto.parse_response(

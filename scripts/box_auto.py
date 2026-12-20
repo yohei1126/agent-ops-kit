@@ -199,9 +199,26 @@ class GateResult:
         }
 
 
+def _json_type_name(value: Any) -> str:
+    """Name the JSON type of a decoded value for parse-error diagnostics."""
+    if value is None:
+        return "null"
+    if isinstance(value, bool):
+        return "boolean"
+    if isinstance(value, (int, float)):
+        return "number"
+    if isinstance(value, str):
+        return "string"
+    if isinstance(value, list):
+        return "list"
+    if isinstance(value, dict):
+        return "dict"
+    return type(value).__name__
+
+
 def _parse_number(value: Any, path: str, *, minimum: float | None = None, maximum: float | None = None) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise InputError(f"{path} must be a number")
+        raise InputError(f"{path} must be a number (got {_json_type_name(value)})")
     number = float(value)
     if not math.isfinite(number):
         raise InputError(f"{path} must be finite")
@@ -839,15 +856,24 @@ def _response_number(value: Any, path: str, *, minimum: float | None = None, max
 
 def _parse_choice_answer(answer: Any, key: str, allowed: Sequence[str]) -> dict[str, Any]:
     if not isinstance(answer, dict):
-        raise ApiError(f"Decisions API response is missing answer: {key}")
+        raise ApiError(
+            f"Decisions API response is missing answer: {key} (got {_json_type_name(answer)})"
+        )
     if answer.get("type") != "choice":
-        raise ApiError(f"answer {key} must have type choice")
+        raise ApiError(
+            f"answer {key} must have type choice (got {_json_type_name(answer.get('type'))})"
+        )
     choice = answer.get("choice")
     if not isinstance(choice, str) or choice not in allowed:
-        raise ApiError(f"answer {key} has an invalid choice: {choice!r}")
+        raise ApiError(
+            f"answer {key}.choice has an invalid choice: {choice!r} "
+            f"(got {_json_type_name(choice)})"
+        )
     raw_probabilities = answer.get("probabilities")
     if not isinstance(raw_probabilities, dict):
-        raise ApiError(f"answer {key} is missing probabilities")
+        raise ApiError(
+            f"answer {key} is missing probabilities (got {_json_type_name(raw_probabilities)})"
+        )
     if set(raw_probabilities) != set(allowed):
         raise ApiError(f"answer {key} probabilities must cover exactly: {', '.join(allowed)}")
     probabilities = {
@@ -865,9 +891,13 @@ def _parse_choice_answer(answer: Any, key: str, allowed: Sequence[str]) -> dict[
 
 def _parse_noul_answer(answer: Any, key: str) -> dict[str, Any]:
     if not isinstance(answer, dict):
-        raise ApiError(f"Decisions API response is missing answer: {key}")
+        raise ApiError(
+            f"Decisions API response is missing answer: {key} (got {_json_type_name(answer)})"
+        )
     if answer.get("type") != "noul":
-        raise ApiError(f"answer {key} must have type noul")
+        raise ApiError(
+            f"answer {key} must have type noul (got {_json_type_name(answer.get('type'))})"
+        )
     probability = _response_number(answer.get("noul"), f"answer {key}.noul", minimum=0.0, maximum=1.0)
     confidence = _response_number(answer.get("confidence"), f"answer {key}.confidence", minimum=0.0, maximum=1.0)
     return {
@@ -890,25 +920,57 @@ def _parse_score_probabilities(raw: Any, key: str, levels: int) -> dict[str, flo
             raise ApiError(f"answer {key} probabilities must cover exactly levels 0 to {levels - 1}")
         items = raw
     else:
-        raise ApiError(f"answer {key} is missing probabilities")
+        raise ApiError(
+            f"answer {key} is missing probabilities (got {_json_type_name(raw)})"
+        )
     return {
         level: _response_number(items[level], f"answer {key}.probabilities.{level}", minimum=0.0, maximum=1.0)
         for level in expected_keys
     }
 
 
+def _parse_score_legend(raw: Any, key: str) -> list[str] | dict[str, str] | None:
+    """Accept the optional score legend as a list of labels or an index-to-label map.
+
+    The live Decisions API returns ``legend`` as an object keyed by the 0-based
+    level index, while older fixtures and some clients use a list. Both shapes
+    are preserved; other shapes fail with the field name and received JSON type.
+    """
+    if raw is None:
+        return None
+    if isinstance(raw, list):
+        if all(isinstance(item, str) for item in raw):
+            return list(raw)
+        raise ApiError(
+            f"answer {key}.legend must be a list of strings or an object of strings "
+            f"(got list with non-string items)"
+        )
+    if isinstance(raw, dict):
+        if all(isinstance(item, str) for item in raw.values()):
+            return dict(raw)
+        raise ApiError(
+            f"answer {key}.legend must be a list of strings or an object of strings "
+            f"(got dict with non-string values)"
+        )
+    raise ApiError(
+        f"answer {key}.legend must be a list of strings or an object of strings "
+        f"(got {_json_type_name(raw)})"
+    )
+
+
 def _parse_score_answer(answer: Any, key: str, levels: int) -> dict[str, Any]:
     if not isinstance(answer, dict):
-        raise ApiError(f"Decisions API response is missing answer: {key}")
+        raise ApiError(
+            f"Decisions API response is missing answer: {key} (got {_json_type_name(answer)})"
+        )
     if answer.get("type") != "score":
-        raise ApiError(f"answer {key} must have type score")
+        raise ApiError(
+            f"answer {key} must have type score (got {_json_type_name(answer.get('type'))})"
+        )
     score = _response_number(answer.get("score"), f"answer {key}.score", minimum=0.0, maximum=float(levels - 1))
     probabilities = _parse_score_probabilities(answer.get("probabilities"), key, levels)
     confidence = _response_number(answer.get("confidence"), f"answer {key}.confidence", minimum=0.0, maximum=1.0)
-    legend = answer.get("legend")
-    if legend is not None:
-        if not isinstance(legend, list) or not all(isinstance(item, str) for item in legend):
-            raise ApiError(f"answer {key}.legend must be a list of strings")
+    legend = _parse_score_legend(answer.get("legend"), key)
     complexity = min(5.0, max(1.0, 1.0 + score))
     level = min(5, max(1, int(math.floor(complexity + 0.5))))
     return {
@@ -926,12 +988,15 @@ def _parse_usage(raw: Any) -> dict[str, int]:
     if raw is None:
         return {"total_input_tokens": 0, "total_output_tokens": 0}
     if not isinstance(raw, dict):
-        raise ApiError("Decisions API usage must be an object")
+        raise ApiError(f"Decisions API usage must be an object (got {_json_type_name(raw)})")
     out: dict[str, int] = {}
     for key in ("total_input_tokens", "total_output_tokens"):
         value = raw.get(key, 0)
         if isinstance(value, bool) or not isinstance(value, int) or value < 0:
-            raise ApiError(f"Decisions API usage.{key} must be a non-negative integer")
+            raise ApiError(
+                f"Decisions API usage.{key} must be a non-negative integer "
+                f"(got {_json_type_name(value)})"
+            )
         out[key] = value
     return out
 
@@ -944,10 +1009,14 @@ def parse_response(
 ) -> tuple[dict[str, Any], dict[str, int]]:
     """Parse and validate one Decisions API response."""
     if not isinstance(response, dict):
-        raise ApiError("Decisions API response must be a JSON object")
+        raise ApiError(
+            f"Decisions API response must be a JSON object (got {_json_type_name(response)})"
+        )
     answers = response.get("answers")
     if not isinstance(answers, dict):
-        raise ApiError("Decisions API response is missing answers object")
+        raise ApiError(
+            f"Decisions API response is missing answers object (got {_json_type_name(answers)})"
+        )
     parsed: dict[str, Any] = {
         "implementation_strategy": _parse_choice_answer(
             answers.get("implementation_strategy"), "implementation_strategy", STRATEGIES
