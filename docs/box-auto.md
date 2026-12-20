@@ -150,8 +150,8 @@ Fail-closed behavior:
 - The only file writes are the optional `--json-out` and `--markdown-out`
   paths.
 
-Exit codes: 0 decided or dry run printed, 1 API, fetch, or parse failure, 2
-usage, input, configuration, or no-eligible-lane refusal.
+Exit status: 0 when a decision or dry run is printed, 1 on an API, fetch, or
+parse error, and 2 on bad input, configuration, or no eligible lane.
 
 ## Tests
 
