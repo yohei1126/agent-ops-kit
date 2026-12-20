@@ -98,6 +98,10 @@ Operators who:
 - [`docs/lane-tally.md`](docs/lane-tally.md) explains the machine tally of
   recommended versus actual lane per merged pull request, so a RETRO does not
   need lane lines.
+- [`docs/box-auto.md`](docs/box-auto.md) covers the read-only `box-auto`
+  triage CLI: a deterministic off-peak and availability gate, one
+  `gemini-decision-2` Decisions API request, low-confidence and high-risk
+  fallbacks, and mocked-response unit tests.
 - [`docs/worker-deploy.md`](docs/worker-deploy.md) covers the shared Worker
   deploy path: the reusable `workflow_call` workflow a consumer pins, the local
   script, scoped token and environment setup, the optional smoke and rate-limit
