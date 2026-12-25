@@ -3,11 +3,14 @@
 # Sourced by the gate script, never run on its own. It expects row(), repo,
 # and strict from the caller.
 #
-# Every non-null lane model id in the example agent config must be listed in
-# the verified-ids file, and every null id must carry a TODO in the entry's
-# _comment. Both files are read from the work tree under --repo. When that
-# work tree has its own policy/rules, its lane.verified and lane.use records
-# must also allow every non-null id.
+# Every non-null string lane model id must avoid built-in rolling aliases
+# (latest forms and empty tags), then appear in the verified-ids file. An
+# optional model-id-denylist.txt beside that list rejects exact ids first; its
+# trimmed "# require-tag" directive also requires a colon with a non-empty tag.
+# Every null id must carry a TODO in the entry's _comment. The config and list
+# are read from the work tree under --repo. When that work tree has its own
+# policy/rules, its lane.verified and lane.use records must also allow every
+# non-null id.
 set -u
 
 repo="${repo:-}"
@@ -47,6 +50,22 @@ model_ids_trim() {
   s="${s#"${s%%[![:space:]]*}"}"
   s="${s%"${s##*[![:space:]]}"}"
   printf '%s' "$s"
+}
+
+model_ids_rolling_alias() {
+  local folded
+  folded="$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')"
+  case "$folded" in
+    latest | *:latest | *-latest | *_latest | */latest | *:) return 0 ;;
+  esac
+  return 1
+}
+
+model_ids_has_explicit_tag() {
+  case "$1" in
+    *:?*) return 0 ;;
+  esac
+  return 1
 }
 
 # model_ids_has_token <line> <id>: true when id appears as a whole token,
@@ -165,6 +184,8 @@ run_model_ids() {
 
   local config="$repo/$model_ids_config_rel"
   local list="$repo/$model_ids_list_rel"
+  local denylist denylist_rel denylist_enabled=0 require_tag=0
+  local line trimmed
   local entries lane index agent model has_todo where
   local checked=0 hits=0 state
   local model_lines model_line_seen expected_id mline
@@ -182,6 +203,25 @@ run_model_ids() {
   if [ ! -f "$list" ]; then
     printf 'dev-loop-gate: model-ids: verified-ids list not found: %s\n' "$model_ids_list_rel" >&2
     exit 2
+  fi
+
+  case "$model_ids_list_rel" in
+    */*) denylist_rel="${model_ids_list_rel%/*}/model-id-denylist.txt" ;;
+    *) denylist_rel="model-id-denylist.txt" ;;
+  esac
+  denylist="$repo/$denylist_rel"
+  if [ -e "$denylist" ]; then
+    if [ ! -f "$denylist" ] || [ ! -r "$denylist" ]; then
+      printf 'dev-loop-gate: model-ids: cannot read model-id denylist: %s\n' "$denylist_rel" >&2
+      exit 2
+    fi
+    denylist_enabled=1
+    while IFS= read -r line || [ -n "$line" ]; do
+      trimmed="$(model_ids_trim "$line")"
+      if [ "$trimmed" = "# require-tag" ]; then
+        require_tag=1
+      fi
+    done <"$denylist"
   fi
 
   # A policy/rules in the repo under test adds two consistency checks from
@@ -239,7 +279,16 @@ run_model_ids() {
         hits=$((hits + 1))
         ;;
       *)
-        if ! model_ids_known "$list" "$model"; then
+        if model_ids_rolling_alias "$model"; then
+          row MI "$where" FAIL "unpinned rolling alias $model in $model_ids_config_rel; use an explicitly tagged id from the verified model ID list $model_ids_list_rel"
+          hits=$((hits + 1))
+        elif [ "$denylist_enabled" = 1 ] && model_ids_known "$denylist" "$model"; then
+          row MI "$where" FAIL "denylisted model alias $model in $model_ids_config_rel; use an explicitly tagged id from the verified model ID list $model_ids_list_rel"
+          hits=$((hits + 1))
+        elif [ "$require_tag" = 1 ] && ! model_ids_has_explicit_tag "$model"; then
+          row MI "$where" FAIL "untagged model alias $model in $model_ids_config_rel; the denylist requires an explicit tag, use an explicitly tagged id from the verified model ID list $model_ids_list_rel"
+          hits=$((hits + 1))
+        elif ! model_ids_known "$list" "$model"; then
           row MI "$where" FAIL "unverified id $model; add it to $model_ids_list_rel only after a run record or the vendor's model list confirms it, else use null plus a TODO"
           hits=$((hits + 1))
         elif [ "$model_ids_policy" = 1 ]; then
