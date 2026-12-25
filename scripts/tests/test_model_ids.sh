@@ -374,6 +374,97 @@ expect_status "25: traversal --agent-config exits 2" 2
 run_gate --check line-cap --repo "$r" --agent-config config/agents.json
 expect_status "25: --agent-config with wrong check exits 2" 2
 
+# 26. A colon latest alias fails before the verified-list check.
+r="$(new_repo rollingcolon '{"lanes":{"coding":{"entries":[{"agent":"one","model":"vendor/model-x:latest"}]}}}' "$list_text")"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "26: a colon latest alias fails with --strict" 1
+expect_out "26: rolling failure names the id and both paths" "unpinned rolling alias vendor/model-x:latest in templates/agent-config.example.json; use an explicitly tagged id from the verified model ID list templates/agent-config.verified-model-ids.txt"
+expect_no_out "26: rolling failure precedes the unverified check" "unverified id vendor/model-x:latest"
+
+# 27. Bare latest, other latest suffixes, and an empty tag fail.
+r="$(new_repo rollingforms '{"lanes":{"coding":{"entries":[
+  {"agent":"one","model":"latest"},
+  {"agent":"two","model":"vendor/model-x-LaTeSt"},
+  {"agent":"three","model":"vendor/model-x_latest"},
+  {"agent":"four","model":"vendor/model-x/latest"},
+  {"agent":"five","model":"vendor/model-x:"}]}}}' "$list_text")"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "27: every built-in rolling form fails with --strict" 1
+expect_out "27: all rolling forms count as hits" "5 entries, 5 hits"
+expect_out "27: bare latest gets a rolling failure" "unpinned rolling alias latest in templates/agent-config.example.json"
+expect_out "27: latest suffix matching ignores case" "unpinned rolling alias vendor/model-x-LaTeSt in templates/agent-config.example.json"
+expect_no_out "27: rolling forms do not get unverified failures" "unverified id"
+
+# 28. A rolling alias fails even when the verified list contains it.
+r="$(new_repo rollingverified '{"lanes":{"coding":{"entries":[{"agent":"one","model":"vendor/model-x:latest"}]}}}' 'vendor/model-x:latest')"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "28: verification does not allow a rolling alias" 1
+expect_out "28: verified rolling alias keeps the rolling failure" "unpinned rolling alias vendor/model-x:latest"
+
+# 29. An exact denylist entry fails even when verified.
+r="$(new_repo denylisted '{"lanes":{"coding":{"entries":[{"agent":"one","model":"model-c"}]}}}' 'model-c')"
+printf '# denied ids\n  model-c  \n\n' >"$r/templates/model-id-denylist.txt"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "29: a verified denylisted id fails with --strict" 1
+expect_out "29: denylist failure names the id and both paths" "denylisted model alias model-c in templates/agent-config.example.json; use an explicitly tagged id from the verified model ID list templates/agent-config.verified-model-ids.txt"
+
+# 30. A denylist does not affect an id absent from it.
+r="$(new_repo denylistother "$good_config" "$list_text")"
+printf 'model-c\n' >"$r/templates/model-id-denylist.txt"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "30: an unrelated denylist entry does not fail verified ids" 0
+expect_no_out "30: unrelated denylist entry prints no failure" "FAIL"
+
+# 31. The require-tag directive rejects an untagged verified id.
+r="$(new_repo requiretag '{"lanes":{"coding":{"entries":[{"agent":"one","model":"model-a"}]}}}' "$list_text")"
+printf '  # require-tag  \n' >"$r/templates/model-id-denylist.txt"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "31: require-tag rejects an untagged verified id" 1
+expect_out "31: required-tag failure names the id and both paths" "untagged model alias model-a in templates/agent-config.example.json; the denylist requires an explicit tag, use an explicitly tagged id from the verified model ID list templates/agent-config.verified-model-ids.txt"
+
+# 32. An explicitly tagged verified id passes with require-tag.
+r="$(new_repo requiretagpass '{"lanes":{"coding":{"entries":[{"agent":"one","model":"vendor/model-x:1214"}]}}}' 'vendor/model-x:1214')"
+printf '# require-tag\n' >"$r/templates/model-id-denylist.txt"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "32: require-tag passes an explicitly tagged verified id" 0
+expect_out "32: tagged verified id has no hits" "1 entries, 0 hits"
+
+# 33. Without the directive, an untagged verified id still passes.
+r="$(new_repo notagrequired '{"lanes":{"coding":{"entries":[{"agent":"one","model":"model-a"}]}}}' "$list_text")"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "33: untagged verified id passes without require-tag" 0
+
+# 34. An explicitly tagged verified id passes without a denylist.
+r="$(new_repo taggedverified '{"lanes":{"coding":{"entries":[{"agent":"one","model":"vendor/model-x:1214"}]}}}' 'vendor/model-x:1214')"
+run_gate --strict --check model-ids --repo "$r"
+expect_status "34: explicitly tagged verified id passes with --strict" 0
+expect_no_out "34: tagged verified id prints no failure" "FAIL"
+
+# 35. A rolling alias is advisory without --strict.
+r="$(new_repo rollingadvisory '{"lanes":{"coding":{"entries":[{"agent":"one","model":"latest"}]}}}' "$list_text")"
+run_gate --check model-ids --repo "$r"
+expect_status "35: rolling alias exits 0 in advisory mode" 0
+expect_out "35: advisory rolling alias still prints FAIL" "FAIL"
+expect_out "35: advisory rolling alias counts as a hit" "1 entries, 1 hits"
+
+# 36. Consumer paths locate the denylist beside the selected verified list.
+r="$(new_repo consumerdenylist "" "")"
+mkdir -p "$r/config"
+printf '%s\n' '{"lanes":{"coding":{"entries":[{"agent":"one","model":"model-c"}]}}}' >"$r/config/agents.json"
+printf 'model-c\n' >"$r/config/verified.txt"
+printf 'model-c\n' >"$r/config/model-id-denylist.txt"
+run_gate --strict --check model-ids --repo "$r" \
+  --agent-config config/agents.json --verified-ids config/verified.txt
+expect_status "36: consumer-path denylist entry fails with --strict" 1
+expect_out "36: consumer-path failure names the selected paths" "denylisted model alias model-c in config/agents.json; use an explicitly tagged id from the verified model ID list config/verified.txt"
+
+# 37. A denylist path that cannot be read as a file fails closed.
+r="$(new_repo denylistunreadable "$good_config" "$list_text")"
+mkdir "$r/templates/model-id-denylist.txt"
+run_gate --check model-ids --repo "$r"
+expect_status "37: unreadable denylist exits 2" 2
+expect_err "37: denylist read error names its path" "cannot read model-id denylist: templates/model-id-denylist.txt"
+
 printf 'model-ids tests: %s passed, %s failed\n' "$pass" "$fail"
 if [ "$fail" -gt 0 ]; then
   exit 1
