@@ -90,12 +90,12 @@ git -C "$bad_repo" add prompts/fail.md
 
 run_gate "$repo_root" bash "$gate" --repo "$bad_repo" --check prompt-no-repo-cmds --strict
 expect_status "F1: hardcoded commands fail under strict" 1
-expect_contains "F1: repo-local path names file and line" "prompts/fail.md:2"
-expect_contains "F1: verification command names its line" "prompts/fail.md:3"
-expect_contains "F1: unmarked fence is scanned" "prompts/fail.md:5"
+expect_contains "F1: repo-local path names file and line" "prompts/fail.md:3"
+expect_contains "F1: verification command names its line" "prompts/fail.md:4"
+expect_contains "F1: unmarked fence is scanned" "prompts/fail.md:7"
 expect_contains "F1: action points to AGENTS.md" "AGENTS.md"
 expect_contains "F1: action says to move commands" "move repo-specific commands"
-expect_not_contains "F1: URL path is ignored" "prompts/fail.md:7"
+expect_not_contains "F1: URL path is ignored" "prompts/fail.md:10"
 expect_regex "F1: summary counts three lines" "^PC +prompt-no-repo-cmds +FAIL +1 files, 3 hits$"
 
 run_gate "$repo_root" bash "$gate" --repo "$bad_repo" --check prompt-no-repo-cmds
