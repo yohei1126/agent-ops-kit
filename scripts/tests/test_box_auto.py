@@ -9,6 +9,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -29,6 +30,7 @@ def base_env(**overrides: str) -> dict[str, str]:
     env = dict(os.environ)
     env.pop("GEMINI_API_KEY", None)
     env.pop("BOX_AUTO_DECISIONS_ENDPOINT", None)
+    env.pop("BOX_AUTO_LANES_FILE", None)
     env.update(overrides)
     return env
 
@@ -54,7 +56,7 @@ def make_response(
     strategy: str = "direct_edit",
     strategy_conf: float = 0.9,
     lanes: list[str] | None = None,
-    lane: str = "opencode",
+    lane: str = "lane-a",
     lane_conf: float = 0.9,
     high: float = 0.05,
     high_conf: float = 0.9,
@@ -118,14 +120,14 @@ class BoxAutoTestCase(unittest.TestCase):
     def default_lanes(self) -> list[dict]:
         return [
             {
-                "name": "opencode",
+                "name": "lane-a",
                 "strength": 30,
-                "description": "Local OpenCode lane.",
+                "description": "First neutral lane.",
             },
             {
-                "name": "goat",
+                "name": "lane-b",
                 "strength": 20,
-                "description": "Box Command Code lane.",
+                "description": "Second neutral lane.",
             },
         ]
 
@@ -166,6 +168,70 @@ class BoxAutoTestCase(unittest.TestCase):
             return status, json.dumps(response).encode("utf-8")
 
         return transport
+
+
+class CatalogSourceTests(BoxAutoTestCase):
+    def test_catalog_has_no_embedded_lane_or_machine_names(self) -> None:
+        source = (SCRIPTS / "box_auto.py").read_text(encoding="utf-8").lower()
+        self.assertNotIn("default_lanes", source)
+        forbidden = (
+            "open" + "code",
+            "go" + "at",
+            "fire" + "works",
+            "command" + " code",
+            "command" + "code",
+            "de" + "vin",
+            "ol" + "lama",
+        )
+        for name in forbidden:
+            with self.subTest(name=name):
+                self.assertNotIn(name, source)
+        for pattern in (r"\bm[a]c(?:os|book)?\b", r"\bn[e]xus\b"):
+            with self.subTest(pattern=pattern):
+                self.assertIsNone(re.search(pattern, source))
+
+    def test_load_lane_catalog_requires_a_path(self) -> None:
+        with self.assertRaises(box_auto.InputError) as ctx:
+            box_auto.load_lane_catalog()
+        self.assertIn("--lanes-file <path>", str(ctx.exception))
+        self.assertIn("--help", str(ctx.exception))
+
+    def test_missing_catalog_fails_with_usage_hint(self) -> None:
+        code, out, err = self.run_main(
+            ["--issue-file", str(self.issue_file()), "--dry-run"],
+            env=base_env(),
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("--lanes-file <path>", err)
+        self.assertIn("--help", err)
+
+    def test_catalog_environment_variable_is_used_without_flag(self) -> None:
+        lanes = self.lanes_file(self.default_lanes())
+        code, out, err = self.run_main(
+            ["--issue-file", str(self.issue_file()), "--dry-run"],
+            env=base_env(BOX_AUTO_LANES_FILE=str(lanes)),
+        )
+        self.assertEqual(code, 0, err)
+        artifact = json.loads(out)
+        self.assertEqual(artifact["gate"]["eligible_lanes"], ["lane-a", "lane-b"])
+
+    def test_lanes_file_flag_takes_precedence_over_environment(self) -> None:
+        flag_lanes = self.lanes_file([{"name": "lane-a"}])
+        env_lanes = self.write_json("env-lanes.json", {"lanes": [{"name": "lane-b"}]})
+        code, out, err = self.run_main(
+            [
+                "--issue-file",
+                str(self.issue_file()),
+                "--lanes-file",
+                str(flag_lanes),
+                "--dry-run",
+            ],
+            env=base_env(BOX_AUTO_LANES_FILE=str(env_lanes)),
+        )
+        self.assertEqual(code, 0, err)
+        artifact = json.loads(out)
+        self.assertEqual(artifact["gate"]["eligible_lanes"], ["lane-a"])
 
 
 class MachineGateTests(BoxAutoTestCase):
@@ -293,9 +359,9 @@ class MachineGateTests(BoxAutoTestCase):
                 "--lanes-file",
                 str(lanes),
                 "--availability",
-                "opencode=exhausted",
+                "lane-a=exhausted",
                 "--quota",
-                "goat=0",
+                "lane-b=0",
             ],
             env=base_env(GEMINI_API_KEY="test-key"),
             transport=self.capture_transport(response),
@@ -306,9 +372,9 @@ class MachineGateTests(BoxAutoTestCase):
     def test_cli_availability_override_leaves_one_lane(self) -> None:
         lanes = self.lanes_file(
             [
-                {"name": "opencode", "strength": 30},
-                {"name": "goat", "strength": 20},
-                {"name": "fireworks", "strength": 10},
+                {"name": "lane-a", "strength": 30},
+                {"name": "lane-b", "strength": 20},
+                {"name": "lane-c", "strength": 10},
             ]
         )
         issue = self.issue_file()
@@ -320,16 +386,16 @@ class MachineGateTests(BoxAutoTestCase):
                 "--lanes-file",
                 str(lanes),
                 "--availability",
-                "opencode=unavailable",
+                "lane-a=unavailable",
                 "--quota",
-                "goat=0",
+                "lane-b=0",
             ],
             env=base_env(GEMINI_API_KEY="test-key"),
             transport=self.capture_transport(response),
         )
         self.assertEqual(code, 0, err)
         artifact = json.loads(out)
-        self.assertEqual(artifact["chosen_lane"], "fireworks")
+        self.assertEqual(artifact["chosen_lane"], "lane-c")
         self.assertEqual(artifact["chooser"], "machine-gate")
 
     def test_force_lane_is_machine_gate_and_skips_lane_question(self) -> None:
@@ -344,7 +410,7 @@ class MachineGateTests(BoxAutoTestCase):
                 "--lanes-file",
                 str(lanes),
                 "--force-lane",
-                "goat",
+                "lane-b",
             ],
             env=base_env(GEMINI_API_KEY="test-key"),
             transport=self.capture_transport(response, calls=calls),
@@ -352,8 +418,8 @@ class MachineGateTests(BoxAutoTestCase):
         self.assertEqual(code, 0, err)
         artifact = json.loads(out)
         self.assertEqual(artifact["chooser"], "machine-gate")
-        self.assertEqual(artifact["chosen_lane"], "goat")
-        self.assertEqual(artifact["gate"]["reason"], "forced lane goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
+        self.assertEqual(artifact["gate"]["reason"], "forced lane lane-b")
         request = json.loads(calls[0].data.decode("utf-8"))
         self.assertNotIn("selected_lane", request["questions"])
 
@@ -393,8 +459,8 @@ class MachineGateTests(BoxAutoTestCase):
     def test_no_eligible_lane_fails_closed_without_fabricating(self) -> None:
         lanes = self.lanes_file(
             [
-                {"name": "opencode", "strength": 30, "exhausted": True},
-                {"name": "goat", "strength": 20, "available": False},
+                {"name": "lane-a", "strength": 30, "exhausted": True},
+                {"name": "lane-b", "strength": 20, "available": False},
             ]
         )
         issue = self.issue_file()
@@ -407,7 +473,7 @@ class MachineGateTests(BoxAutoTestCase):
         self.assertEqual(code, 2)
         self.assertEqual(out, "")
         self.assertIn("no eligible box lane", err)
-        self.assertIn("opencode", err)
+        self.assertIn("lane-a", err)
         self.assertEqual(calls, [])
 
     def test_unknown_force_lane_is_usage_error(self) -> None:
@@ -422,6 +488,169 @@ class MachineGateTests(BoxAutoTestCase):
         self.assertIn("unknown lane", err)
 
 
+class LaneExpiryAndSurfaceTests(BoxAutoTestCase):
+    def gate(
+        self,
+        lanes: list[dict],
+        now: str,
+        *,
+        timezone: str = "UTC",
+        surface: str = "box",
+        forced_lane: str | None = None,
+    ):
+        catalog = box_auto.load_lane_catalog(self.lanes_file(lanes, timezone=timezone))
+        return box_auto.evaluate_gate(
+            catalog,
+            box_auto.parse_now(now, catalog.timezone),
+            surface=surface,
+            forced_lane=forced_lane,
+        )
+
+    def test_expired_lane_is_excluded_and_active_lane_is_kept(self) -> None:
+        gate = self.gate(
+            [
+                {"name": "lane-a", "valid_until": "2026-12-31"},
+                {"name": "lane-b", "valid_until": "2027-01-01"},
+            ],
+            "2027-01-01T12:00:00Z",
+        )
+        self.assertEqual([lane.name for lane in gate.eligible], ["lane-b"])
+        reasons = {item["name"]: item["reasons"] for item in gate.candidates}
+        self.assertIn("expired", reasons["lane-a"])
+        self.assertEqual(reasons["lane-b"], [])
+
+    def test_valid_until_date_is_inclusive(self) -> None:
+        lanes = [
+            {"name": "lane-a", "valid_until": "2026-12-31"},
+            {"name": "lane-b"},
+        ]
+        on_date = self.gate(lanes, "2026-12-31T23:59:59Z")
+        self.assertIn("lane-a", [lane.name for lane in on_date.eligible])
+        next_day = self.gate(lanes, "2027-01-01T00:00:00Z")
+        self.assertNotIn("lane-a", [lane.name for lane in next_day.eligible])
+        candidate = next(item for item in next_day.candidates if item["name"] == "lane-a")
+        self.assertIn("expired", candidate["reasons"])
+
+    def test_expiry_uses_the_catalog_timezone_date(self) -> None:
+        lanes = [
+            {"name": "lane-a", "valid_until": "2026-12-31"},
+            {"name": "lane-b"},
+        ]
+        before = self.gate(
+            lanes,
+            "2027-01-01T07:59:00Z",
+            timezone="America/Los_Angeles",
+        )
+        self.assertIn("lane-a", [lane.name for lane in before.eligible])
+        after = self.gate(
+            lanes,
+            "2027-01-01T08:00:00Z",
+            timezone="America/Los_Angeles",
+        )
+        self.assertNotIn("lane-a", [lane.name for lane in after.eligible])
+
+    def test_force_lane_cannot_bypass_expiry(self) -> None:
+        with self.assertRaises(box_auto.InputError) as ctx:
+            self.gate(
+                [
+                    {"name": "lane-a", "valid_until": "2026-12-31"},
+                    {"name": "lane-b"},
+                ],
+                "2027-01-01T00:00:00Z",
+                forced_lane="lane-a",
+            )
+        self.assertIn("not eligible", str(ctx.exception))
+        self.assertIn("expired", str(ctx.exception))
+
+    def test_surface_mismatch_is_excluded_and_other_lanes_match(self) -> None:
+        gate = self.gate(
+            [
+                {"name": "lane-a", "surface": "cloud"},
+                {"name": "lane-b", "surface": "box"},
+                {"name": "lane-c"},
+            ],
+            "2026-12-31T12:00:00Z",
+        )
+        self.assertEqual([lane.name for lane in gate.eligible], ["lane-b", "lane-c"])
+        candidate = next(item for item in gate.candidates if item["name"] == "lane-a")
+        self.assertIn("surface_mismatch", candidate["reasons"])
+
+    def test_cli_surface_selects_matching_and_unspecified_lanes(self) -> None:
+        lanes = self.lanes_file(
+            [
+                {"name": "lane-a", "surface": "cloud"},
+                {"name": "lane-b", "surface": "box"},
+                {"name": "lane-c"},
+            ]
+        )
+        code, out, err = self.run_main(
+            [
+                "--issue-file",
+                str(self.issue_file()),
+                "--lanes-file",
+                str(lanes),
+                "--surface",
+                "cloud",
+                "--dry-run",
+            ],
+            env=base_env(),
+        )
+        self.assertEqual(code, 0, err)
+        artifact = json.loads(out)
+        self.assertEqual(artifact["gate"]["eligible_lanes"], ["lane-a", "lane-c"])
+        candidate = next(
+            item for item in artifact["gate"]["candidates"] if item["name"] == "lane-b"
+        )
+        self.assertIn("surface_mismatch", candidate["reasons"])
+
+    def test_invalid_valid_until_values_fail_with_path_and_format(self) -> None:
+        issue = self.issue_file()
+        invalid_values = ["2026/12/31", "20261231", "2026-13-01", "2026-02-30", None, 20261231]
+        for value in invalid_values:
+            with self.subTest(value=value):
+                lanes = self.lanes_file(
+                    [{"name": "lane-a"}, {"name": "lane-b", "valid_until": value}]
+                )
+                code, out, err = self.run_main(
+                    [
+                        "--issue-file",
+                        str(issue),
+                        "--lanes-file",
+                        str(lanes),
+                        "--dry-run",
+                    ],
+                    env=base_env(),
+                )
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("lanes[1].valid_until", err)
+                self.assertIn("YYYY-MM-DD", err)
+                self.assertIn("fix:", err)
+
+    def test_invalid_surface_values_fail_with_path_and_choices(self) -> None:
+        issue = self.issue_file()
+        for value in ("remote", None, 1, True):
+            with self.subTest(value=value):
+                lanes = self.lanes_file(
+                    [{"name": "lane-a"}, {"name": "lane-b", "surface": value}]
+                )
+                code, out, err = self.run_main(
+                    [
+                        "--issue-file",
+                        str(issue),
+                        "--lanes-file",
+                        str(lanes),
+                        "--dry-run",
+                    ],
+                    env=base_env(),
+                )
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn("lanes[1].surface", err)
+                self.assertIn("box, cloud, workstation", err)
+                self.assertIn("fix:", err)
+
+
 class RequestAndResponseTests(BoxAutoTestCase):
     def test_single_request_contains_all_typed_questions_and_issue_context(self) -> None:
         lanes = self.lanes_file(self.default_lanes())
@@ -434,8 +663,8 @@ class RequestAndResponseTests(BoxAutoTestCase):
         response = make_response(
             strategy="plan_then_build",
             strategy_conf=0.88,
-            lanes=["opencode", "goat"],
-            lane="opencode",
+            lanes=["lane-a", "lane-b"],
+            lane="lane-a",
             lane_conf=0.91,
             high=0.1,
             high_conf=0.85,
@@ -489,7 +718,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
         )
         self.assertEqual(questions["selected_lane"]["type"], "choice")
         self.assertEqual(
-            set(questions["selected_lane"]["criteria"]), {"opencode", "goat"}
+            set(questions["selected_lane"]["criteria"]), {"lane-a", "lane-b"}
         )
         self.assertEqual(questions["high_risk_change"]["type"], "noul")
         self.assertEqual(questions["material_ambiguity"]["type"], "noul")
@@ -498,7 +727,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
 
         artifact = json.loads(out)
         self.assertEqual(artifact["model"], "gemini-decision-2")
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
         self.assertFalse(artifact["high_risk_change"])
         self.assertFalse(artifact["material_ambiguity"])
@@ -507,7 +736,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
         self.assertEqual(artifact["confidence"]["implementation_strategy"], 0.88)
         self.assertEqual(artifact["confidence"]["selected_lane"], 0.91)
         self.assertEqual(artifact["probabilities"]["high_risk_change"], 0.1)
-        self.assertIn("opencode", artifact["probabilities"]["selected_lane"])
+        self.assertIn("lane-a", artifact["probabilities"]["selected_lane"])
         self.assertEqual(artifact["api"]["called"], True)
         self.assertEqual(artifact["api"]["usage"]["total_input_tokens"], 1234)
         self.assertNotIn("secret-test-key", out)
@@ -517,7 +746,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
         lanes = self.lanes_file(self.default_lanes())
         issue = self.issue_file()
         calls: list = []
-        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         code, out, err = self.run_main(
             ["--issue-file", str(issue), "--lanes-file", str(lanes)],
             env=base_env(
@@ -535,8 +764,8 @@ class RequestAndResponseTests(BoxAutoTestCase):
         response = self.mock_response_file(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.92,
                 complexity=1.0,
             )
@@ -559,21 +788,21 @@ class RequestAndResponseTests(BoxAutoTestCase):
         artifact = json.loads(out)
         self.assertTrue(artifact["api"]["mock"])
         self.assertFalse(artifact["api"]["called"])
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertEqual(artifact["implementation_strategy"], "direct_edit")
         self.assertEqual(artifact["complexity"], 2.0)
         self.assertEqual(artifact["complexity_level"], 2)
 
     def test_score_probabilities_accept_list_form(self) -> None:
-        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         response["answers"]["complexity"]["probabilities"] = [0.1, 0.2, 0.4, 0.2, 0.1]
         parsed, _ = box_auto.parse_response(
-            response, ["opencode", "goat"], include_lane_choice=True
+            response, ["lane-a", "lane-b"], include_lane_choice=True
         )
         self.assertEqual(parsed["complexity"]["probabilities"]["2"], 0.4)
 
     def test_score_legend_accepts_list_form(self) -> None:
-        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         legend = [
             "Trivial: a one-line change.",
             "Simple: one file with clear steps.",
@@ -583,7 +812,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
         ]
         response["answers"]["complexity"]["legend"] = list(legend)
         parsed, _ = box_auto.parse_response(
-            response, ["opencode", "goat"], include_lane_choice=True
+            response, ["lane-a", "lane-b"], include_lane_choice=True
         )
         self.assertEqual(parsed["complexity"]["legend"], legend)
         self.assertEqual(parsed["complexity"]["score"], 2.0)
@@ -591,7 +820,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
     def test_score_legend_accepts_object_form(self) -> None:
         # The live Decisions API on gemini-decision-2 returns legend as an
         # object keyed by the 0-based level index, not a list.
-        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         legend = {
             "0": "Trivial: a one-line change.",
             "1": "Simple: one file with clear steps.",
@@ -599,20 +828,20 @@ class RequestAndResponseTests(BoxAutoTestCase):
         }
         response["answers"]["complexity"]["legend"] = dict(legend)
         parsed, _ = box_auto.parse_response(
-            response, ["opencode", "goat"], include_lane_choice=True
+            response, ["lane-a", "lane-b"], include_lane_choice=True
         )
         self.assertEqual(parsed["complexity"]["legend"], legend)
         self.assertEqual(parsed["complexity"]["score"], 2.0)
 
     def test_score_legend_defaults_to_none_when_absent(self) -> None:
-        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         parsed, _ = box_auto.parse_response(
-            response, ["opencode", "goat"], include_lane_choice=True
+            response, ["lane-a", "lane-b"], include_lane_choice=True
         )
         self.assertIsNone(parsed["complexity"]["legend"])
 
     def test_score_legend_rejects_unexpected_shapes_with_type_diagnostics(self) -> None:
-        valid = make_response(lanes=["opencode", "goat"], lane="opencode")
+        valid = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         cases = [
             ("number", 3),
             ("string", "0: trivial"),
@@ -626,7 +855,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
                 response["answers"]["complexity"]["legend"] = legend
                 with self.assertRaises(box_auto.ApiError) as ctx:
                     box_auto.parse_response(
-                        response, ["opencode", "goat"], include_lane_choice=True
+                        response, ["lane-a", "lane-b"], include_lane_choice=True
                     )
                 message = str(ctx.exception)
                 self.assertIn("complexity.legend", message)
@@ -635,7 +864,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
     def test_parse_error_diagnostics_do_not_leak_the_api_key(self) -> None:
         lanes = self.lanes_file(self.default_lanes())
         issue = self.issue_file()
-        response = make_response(lanes=["opencode", "goat"], lane="opencode")
+        response = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         response["answers"]["complexity"]["legend"] = 42
         code, out, err = self.run_main(
             ["--issue-file", str(issue), "--lanes-file", str(lanes)],
@@ -648,7 +877,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
         self.assertNotIn("test-secret-key-value", err)
 
     def test_other_answer_type_mismatches_report_json_types(self) -> None:
-        valid = make_response(lanes=["opencode", "goat"], lane="opencode")
+        valid = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         cases = [
             (
                 "missing answer",
@@ -663,7 +892,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
             (
                 "wrong probability shape",
                 lambda response: response["answers"]["selected_lane"].update(
-                    {"probabilities": ["opencode", "goat"]}
+                    {"probabilities": ["lane-a", "lane-b"]}
                 ),
             ),
         ]
@@ -673,16 +902,16 @@ class RequestAndResponseTests(BoxAutoTestCase):
                 mutate(response)
                 with self.assertRaises(box_auto.ApiError) as ctx:
                     box_auto.parse_response(
-                        response, ["opencode", "goat"], include_lane_choice=True
+                        response, ["lane-a", "lane-b"], include_lane_choice=True
                     )
                 self.assertIn("got ", str(ctx.exception))
 
     def test_response_parsing_rejects_malformed_payloads(self) -> None:
-        valid = make_response(lanes=["opencode", "goat"], lane="opencode")
+        valid = make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         parsed, _ = box_auto.parse_response(
-            valid, ["opencode", "goat"], include_lane_choice=True
+            valid, ["lane-a", "lane-b"], include_lane_choice=True
         )
-        self.assertEqual(parsed["selected_lane"]["choice"], "opencode")
+        self.assertEqual(parsed["selected_lane"]["choice"], "lane-a")
 
         cases = []
         missing = json.loads(json.dumps(valid))
@@ -706,7 +935,7 @@ class RequestAndResponseTests(BoxAutoTestCase):
         cases.append(("missing probabilities", missing_probs))
 
         wrong_prob_keys = json.loads(json.dumps(valid))
-        wrong_prob_keys["answers"]["selected_lane"]["probabilities"] = {"opencode": 1.0}
+        wrong_prob_keys["answers"]["selected_lane"]["probabilities"] = {"lane-a": 1.0}
         cases.append(("wrong probability keys", wrong_prob_keys))
 
         bad_score = json.loads(json.dumps(valid))
@@ -721,13 +950,13 @@ class RequestAndResponseTests(BoxAutoTestCase):
             with self.subTest(label=label):
                 with self.assertRaises(box_auto.ApiError):
                     box_auto.parse_response(
-                        payload, ["opencode", "goat"], include_lane_choice=True
+                        payload, ["lane-a", "lane-b"], include_lane_choice=True
                     )
 
     def test_single_lane_response_does_not_require_selected_lane(self) -> None:
         response = make_response()
         parsed, _ = box_auto.parse_response(
-            response, ["opencode"], include_lane_choice=False
+            response, ["lane-a"], include_lane_choice=False
         )
         self.assertIsNone(parsed["selected_lane"])
 
@@ -762,8 +991,8 @@ class FallbackTests(BoxAutoTestCase):
             make_response(
                 strategy="direct_edit",
                 strategy_conf=0.95,
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.9,
                 high=0.05,
                 high_conf=0.95,
@@ -775,7 +1004,7 @@ class FallbackTests(BoxAutoTestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["chooser"], "decision-model")
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertEqual(artifact["implementation_strategy"], "direct_edit")
         self.assertFalse(artifact["fallback"]["triggered"])
         self.assertIsNone(artifact["fallback_reason"])
@@ -785,14 +1014,14 @@ class FallbackTests(BoxAutoTestCase):
             make_response(
                 strategy="direct_edit",
                 strategy_conf=0.55,
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.9,
             )
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertIn("low_confidence_implementation_strategy", artifact["fallback"]["reasons"])
         self.assertIn("strategy_plan_then_build", artifact["fallback"]["actions"])
 
@@ -800,13 +1029,13 @@ class FallbackTests(BoxAutoTestCase):
         code, artifact, err = self.run_mock(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.6,
             )
         )
         self.assertEqual(code, 0, err)
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
         self.assertEqual(artifact["chooser"], "decision-model")
         self.assertIn("low_confidence_selected_lane", artifact["fallback"]["reasons"])
         self.assertIn("lane_strongest_eligible", artifact["fallback"]["actions"])
@@ -815,8 +1044,8 @@ class FallbackTests(BoxAutoTestCase):
         code, artifact, err = self.run_mock(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.95,
                 high=0.9,
                 high_conf=0.95,
@@ -824,7 +1053,7 @@ class FallbackTests(BoxAutoTestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
         self.assertTrue(artifact["high_risk_change"])
         self.assertIn("high_risk_change", artifact["fallback"]["reasons"])
         self.assertEqual(artifact["fallback"]["reason"], "high_risk_change")
@@ -835,8 +1064,8 @@ class FallbackTests(BoxAutoTestCase):
         code, artifact, err = self.run_mock(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.95,
                 high=0.9,
                 high_conf=0.95,
@@ -846,7 +1075,7 @@ class FallbackTests(BoxAutoTestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["implementation_strategy"], "needs_clarification")
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
         self.assertIn("material_ambiguity", artifact["fallback"]["reasons"])
         self.assertIn("strategy_needs_clarification", artifact["fallback"]["actions"])
 
@@ -854,8 +1083,8 @@ class FallbackTests(BoxAutoTestCase):
         code, artifact, err = self.run_mock(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.95,
                 ambiguous=0.1,
                 ambiguity_conf=0.4,
@@ -870,8 +1099,8 @@ class FallbackTests(BoxAutoTestCase):
         code, artifact, err = self.run_mock(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.95,
                 high=0.1,
                 high_conf=0.4,
@@ -880,15 +1109,15 @@ class FallbackTests(BoxAutoTestCase):
         self.assertEqual(code, 0, err)
         self.assertTrue(artifact["high_risk_change"])
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
         self.assertIn("low_confidence_high_risk_change", artifact["fallback"]["reasons"])
 
     def test_low_confidence_complexity_falls_back_to_plan_then_build(self) -> None:
         code, artifact, err = self.run_mock(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.95,
                 complexity=2.0,
                 complexity_conf=0.5,
@@ -896,7 +1125,7 @@ class FallbackTests(BoxAutoTestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertIn("low_confidence_complexity", artifact["fallback"]["reasons"])
 
     def test_model_needs_clarification_is_preserved(self) -> None:
@@ -904,8 +1133,8 @@ class FallbackTests(BoxAutoTestCase):
             make_response(
                 strategy="needs_clarification",
                 strategy_conf=0.95,
-                lanes=["opencode", "goat"],
-                lane="opencode",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-a",
                 lane_conf=0.95,
             )
         )
@@ -917,8 +1146,8 @@ class FallbackTests(BoxAutoTestCase):
         response = make_response(
             strategy="direct_edit",
             strategy_conf=0.6,
-            lanes=["opencode", "goat"],
-            lane="goat",
+            lanes=["lane-a", "lane-b"],
+            lane="lane-b",
             lane_conf=0.6,
         )
         code, artifact, err = self.run_mock(
@@ -926,14 +1155,14 @@ class FallbackTests(BoxAutoTestCase):
         )
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["implementation_strategy"], "direct_edit")
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertFalse(artifact["fallback"]["triggered"])
         self.assertEqual(artifact["threshold"], 0.5)
 
     def test_machine_gate_chooser_survives_model_fallbacks(self) -> None:
         lanes = [
-            {"name": "opencode", "strength": 30, "exhausted": True},
-            {"name": "goat", "strength": 20},
+            {"name": "lane-a", "strength": 30, "exhausted": True},
+            {"name": "lane-b", "strength": 20},
         ]
         response = make_response(
             strategy="direct_edit",
@@ -943,8 +1172,200 @@ class FallbackTests(BoxAutoTestCase):
         code, artifact, err = self.run_mock(response, lanes=lanes)
         self.assertEqual(code, 0, err)
         self.assertEqual(artifact["chooser"], "machine-gate")
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
+
+
+class ValidateCatalogTests(BoxAutoTestCase):
+    def valid_catalog(self) -> dict:
+        return {
+            "timezone": "UTC",
+            "peak_windows": [
+                {"start": "09:00", "end": "17:00", "days": ["mon", "tue", "fri"]}
+            ],
+            "lanes": [
+                {
+                    "name": "lane-a",
+                    "strength": 30,
+                    "description": "Primary test lane.",
+                    "valid_until": "2028-02-29",
+                    "surface": "box",
+                },
+                {
+                    "name": "lane-b",
+                    "strength": 20,
+                    "surface": "cloud",
+                    "peak_restricted": True,
+                    "peak_windows": [{"start": "18:00", "end": "08:00"}],
+                },
+                {
+                    "name": "lane-c",
+                    "available": True,
+                    "exhausted": False,
+                    "quota_remaining": 2.5,
+                },
+            ],
+        }
+
+    def test_validate_catalog_is_offline_and_needs_no_issue_or_api_key(self) -> None:
+        path = self.write_json("valid-catalog.json", self.valid_catalog())
+        calls: list = []
+        code, out, err = self.run_main(
+            ["--validate-catalog", str(path)],
+            env=base_env(),
+            transport=self.capture_transport(make_response(), calls=calls),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, f"box-auto: catalog valid: {path} (3 lanes)\n")
+        self.assertEqual(err, "")
+        self.assertEqual(calls, [])
+
+    def test_validate_catalog_ignores_issue_inputs(self) -> None:
+        path = self.write_json("valid-catalog.json", self.valid_catalog())
+        code, out, err = self.run_main(
+            [
+                "--validate-catalog",
+                str(path),
+                "--issue-file",
+                str(self.tmp / "missing-issue.json"),
+            ],
+            env=base_env(),
+        )
+        self.assertEqual(code, 0, err)
+        self.assertIn("catalog valid:", out)
+
+    def test_validate_catalog_rejects_invalid_fixtures_with_paths_and_hints(self) -> None:
+        one_lane = [{"name": "lane-a"}]
+        cases = [
+            (
+                "bad-timezone",
+                {"timezone": "Invalid/Zone", "lanes": one_lane},
+                "timezone",
+                "IANA",
+            ),
+            (
+                "bad-global-peak-window",
+                {"lanes": one_lane, "peak_windows": [{"start": "25:00", "end": "17:00"}]},
+                "peak_windows[0].start",
+                "HH:MM",
+            ),
+            (
+                "bad-lane-peak-window",
+                {
+                    "lanes": [
+                        {
+                            "name": "lane-a",
+                            "peak_windows": [{"start": "09:00", "end": "9:00"}],
+                        }
+                    ]
+                },
+                "lanes[0].peak_windows[0].end",
+                "HH:MM",
+            ),
+            (
+                "bad-valid-until",
+                {
+                    "lanes": [
+                        {"name": "lane-a"},
+                        {"name": "lane-b"},
+                        {"name": "lane-c", "valid_until": "2026-02-30"},
+                    ]
+                },
+                "lanes[2].valid_until",
+                "YYYY-MM-DD",
+            ),
+            (
+                "bad-surface",
+                {"lanes": [{"name": "lane-a"}, {"name": "lane-b", "surface": "remote"}]},
+                "lanes[1].surface",
+                "box, cloud, workstation",
+            ),
+            (
+                "duplicate-names",
+                {"lanes": [{"name": "lane-a"}, {"name": "lane-a"}]},
+                "lanes[1].name",
+                "unique",
+            ),
+            ("missing-lanes", {"timezone": "UTC"}, "lanes", "non-empty list"),
+            (
+                "wrong-strength-type",
+                {"lanes": [{"name": "lane-a", "strength": "high"}]},
+                "lanes[0].strength",
+                "non-negative integer",
+            ),
+            ("wrong-lanes-type", {"lanes": {}}, "lanes", "non-empty list"),
+            (
+                "unknown-top-key",
+                {"lanes": one_lane, "bogus": True},
+                "bogus",
+                "remove",
+            ),
+            (
+                "unknown-lane-key",
+                {"lanes": [{"name": "lane-a", "bogus": True}]},
+                "lanes[0]",
+                "remove",
+            ),
+        ]
+        calls: list = []
+        for label, data, expected_path, hint in cases:
+            with self.subTest(label=label):
+                path = self.write_json(f"{label}.json", data)
+                code, out, err = self.run_main(
+                    ["--validate-catalog", str(path)],
+                    env=base_env(),
+                    transport=self.capture_transport(make_response(), calls=calls),
+                )
+                self.assertEqual(code, 2)
+                self.assertEqual(out, "")
+                self.assertIn(expected_path, err)
+                self.assertIn(hint, err)
+                self.assertIn("fix:", err)
+        self.assertEqual(calls, [])
+
+    def test_validate_catalog_rejects_malformed_json_with_fix_hint(self) -> None:
+        path = self.tmp / "malformed-catalog.json"
+        path.write_text("{not json", encoding="utf-8")
+        code, out, err = self.run_main(
+            ["--validate-catalog", str(path)],
+            env=base_env(),
+        )
+        self.assertEqual(code, 2)
+        self.assertEqual(out, "")
+        self.assertIn("not valid JSON", err)
+        self.assertIn("line 1", err)
+        self.assertIn("fix:", err)
+
+    def test_wrapper_validate_catalog_success_and_failure(self) -> None:
+        wrapper = SCRIPTS / "box-auto.sh"
+        valid = self.write_json("wrapper-valid.json", self.valid_catalog())
+        result = subprocess.run(
+            [str(wrapper), "--validate-catalog", str(valid)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=base_env(),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"catalog valid: {valid} (3 lanes)", result.stdout)
+        self.assertEqual(result.stderr, "")
+
+        invalid = self.write_json(
+            "wrapper-invalid.json",
+            {"lanes": [{"name": "lane-a", "valid_until": "2026/12/31"}]},
+        )
+        result = subprocess.run(
+            [str(wrapper), "--validate-catalog", str(invalid)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=base_env(),
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertEqual(result.stdout, "")
+        self.assertIn("lanes[0].valid_until", result.stderr)
+        self.assertIn("YYYY-MM-DD", result.stderr)
+        self.assertIn("fix:", result.stderr)
 
 
 class FailClosedTests(BoxAutoTestCase):
@@ -1113,6 +1534,7 @@ class FailClosedTests(BoxAutoTestCase):
                 self.assertEqual(code, 2)
                 self.assertEqual(out, "")
                 self.assertIn("box-auto:", err)
+                self.assertIn("fix:", err)
 
     def test_invalid_cli_options_fail_closed(self) -> None:
         lanes = self.lanes_file(self.default_lanes())
@@ -1123,9 +1545,9 @@ class FailClosedTests(BoxAutoTestCase):
             (["--threshold", "nope"], "--threshold"),
             (["--timeout", "0"], "--timeout"),
             (["--availability", "nope=exhausted"], "unknown lane"),
-            (["--availability", "opencode=maybe"], "state must be"),
+            (["--availability", "lane-a=maybe"], "state must be"),
             (["--quota", "nope=1"], "unknown lane"),
-            (["--quota", "opencode=abc"], "--quota value"),
+            (["--quota", "lane-a=abc"], "--quota value"),
             (["--repo", "not-a-repo"], "--repo"),
             (["--issue", "290"], "--issue requires --repo"),
             (["--now", "yesterday"], "--now"),
@@ -1322,8 +1744,8 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
     def test_dry_run_single_lane_uses_machine_gate_and_skips_lane_question(self) -> None:
         lanes = self.lanes_file(
             [
-                {"name": "opencode", "strength": 30, "exhausted": True},
-                {"name": "goat", "strength": 20},
+                {"name": "lane-a", "strength": 30, "exhausted": True},
+                {"name": "lane-b", "strength": 20},
             ]
         )
         issue = self.issue_file()
@@ -1334,7 +1756,7 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
         self.assertEqual(code, 0, err)
         artifact = json.loads(out)
         self.assertEqual(artifact["chooser"], "machine-gate")
-        self.assertEqual(artifact["chosen_lane"], "goat")
+        self.assertEqual(artifact["chosen_lane"], "lane-b")
         self.assertNotIn("selected_lane", artifact["request"]["questions"])
         self.assertFalse(artifact["decision_complete"])
 
@@ -1342,7 +1764,7 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
         lanes = self.lanes_file(self.default_lanes())
         issue = self.issue_file()
         response = self.mock_response_file(
-            make_response(lanes=["opencode", "goat"], lane="opencode")
+            make_response(lanes=["lane-a", "lane-b"], lane="lane-a")
         )
         code, out, err = self.run_main(
             [
@@ -1361,7 +1783,7 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
         self.assertTrue(artifact["dry_run"])
         self.assertTrue(artifact["decision_complete"])
         self.assertTrue(artifact["api"]["mock"])
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
 
     def test_json_markdown_and_file_outputs(self) -> None:
         lanes = self.lanes_file(self.default_lanes())
@@ -1369,8 +1791,8 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
         response = self.mock_response_file(
             make_response(
                 strategy="direct_edit",
-                lanes=["opencode", "goat"],
-                lane="goat",
+                lanes=["lane-a", "lane-b"],
+                lane="lane-b",
                 lane_conf=0.95,
                 high=0.9,
                 high_conf=0.95,
@@ -1395,11 +1817,11 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
         self.assertIn('"chooser": "decision-model"', out)
         self.assertIn("# box-auto decision", out)
         artifact = json.loads(json_out.read_text(encoding="utf-8"))
-        self.assertEqual(artifact["chosen_lane"], "opencode")
+        self.assertEqual(artifact["chosen_lane"], "lane-a")
         self.assertEqual(artifact["implementation_strategy"], "plan_then_build")
         markdown = markdown_out.read_text(encoding="utf-8")
         self.assertIn("- Chooser: decision-model", markdown)
-        self.assertIn("- Chosen lane: opencode", markdown)
+        self.assertIn("- Chosen lane: lane-a", markdown)
         self.assertIn("- Implementation strategy: plan_then_build", markdown)
         self.assertIn("- Fallback: high_risk_change", markdown)
         self.assertIn("box-auto: route one issue", markdown)
@@ -1429,6 +1851,10 @@ class GitHubFetchAndOutputTests(BoxAutoTestCase):
         self.assertIn("box-auto", result.stdout)
         self.assertIn("--mock-response", result.stdout)
         self.assertIn("--dry-run", result.stdout)
+        self.assertIn("--validate-catalog", result.stdout)
+        self.assertIn("--surface", result.stdout)
+        self.assertIn("issue inputs", result.stdout)
+        self.assertIn("ignored", result.stdout)
 
 
 if __name__ == "__main__":

@@ -46,29 +46,9 @@ DEFAULT_TIMEOUT = 60.0
 MAX_INPUT_CHARS = 200000
 
 STRATEGIES = ("direct_edit", "plan_then_build", "needs_clarification")
+SURFACES = ("box", "cloud", "workstation")
 
 DEFAULT_PEAK_WINDOWS = ({"start": "09:00", "end": "17:00"},)
-
-DEFAULT_LANES = (
-    {
-        "name": "opencode",
-        "strength": 30,
-        "description": "Local OpenCode lane on the Mac (nexus-fireworks/auto).",
-        "peak_restricted": False,
-    },
-    {
-        "name": "goat",
-        "strength": 20,
-        "description": "Box Command Code lane.",
-        "peak_restricted": False,
-    },
-    {
-        "name": "fireworks",
-        "strength": 10,
-        "description": "Pay-per-use Fireworks fallback lane.",
-        "peak_restricted": False,
-    },
-)
 
 COMPLEXITY_RUBRIC = (
     "1: trivial change with a clear local edit and no design choices.",
@@ -146,6 +126,8 @@ class Lane:
     exhausted: bool
     quota_remaining: float | None
     order: int
+    valid_until: dt.date | None = None
+    surface: str | None = None
 
 
 @dataclass(frozen=True)
@@ -231,12 +213,15 @@ def _parse_number(value: Any, path: str, *, minimum: float | None = None, maximu
 
 def _parse_hhmm(value: Any, path: str) -> int:
     if not isinstance(value, str) or not re.fullmatch(r"[0-9]{2}:[0-9]{2}", value):
-        raise InputError(f"{path} must use HH:MM")
+        raise InputError(f"{path} must use HH:MM; fix: use a 24-hour time such as 09:00")
     hour_text, minute_text = value.split(":", 1)
     hour = int(hour_text)
     minute = int(minute_text)
     if hour > 23 or minute > 59:
-        raise InputError(f"{path} must be a valid time of day")
+        raise InputError(
+            f"{path} must be a valid time of day in HH:MM format; "
+            "fix: use hours 00 through 23 and minutes 00 through 59"
+        )
     return hour * 60 + minute
 
 
@@ -245,7 +230,10 @@ def _parse_peak_window(item: Any, path: str) -> PeakWindow:
         raise InputError(f"{path} must be an object with start and end")
     unknown = set(item) - {"start", "end", "days"}
     if unknown:
-        raise InputError(f"{path} has unknown keys: {', '.join(sorted(unknown))}")
+        raise InputError(
+            f"{path} has unknown keys: {', '.join(sorted(unknown))}; "
+            "fix: remove them and use only start, end, or days"
+        )
     start = _parse_hhmm(item.get("start"), f"{path}.start")
     end = _parse_hhmm(item.get("end"), f"{path}.end")
     if start == end:
@@ -270,6 +258,21 @@ def _parse_peak_windows(value: Any, path: str) -> tuple[PeakWindow, ...]:
     return tuple(_parse_peak_window(item, f"{path}[{index}]") for index, item in enumerate(value))
 
 
+def _parse_valid_until(value: Any, path: str) -> dt.date:
+    if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        raise InputError(
+            f"{path} must be a calendar date in YYYY-MM-DD format; "
+            "fix: use a real date such as 2026-12-31"
+        )
+    try:
+        return dt.date.fromisoformat(value)
+    except ValueError as exc:
+        raise InputError(
+            f"{path} must be a real calendar date in YYYY-MM-DD format; "
+            "fix: use a valid month and day"
+        ) from exc
+
+
 def _load_json_file(path: Path, label: str, *, error_cls: type[BoxAutoError]) -> Any:
     try:
         text = path.read_text(encoding="utf-8")
@@ -278,38 +281,65 @@ def _load_json_file(path: Path, label: str, *, error_cls: type[BoxAutoError]) ->
     try:
         return json.loads(text)
     except json.JSONDecodeError as exc:
-        raise error_cls(f"{label} is not valid JSON: {path} ({exc.msg})") from exc
+        raise error_cls(
+            f"{label} is not valid JSON: {path} "
+            f"({exc.msg} at line {exc.lineno}, column {exc.colno})"
+        ) from exc
 
 
 def load_lane_catalog(path: str | Path | None = None, *, timezone_override: str | None = None) -> LaneCatalog:
-    """Load and validate a lane catalog from JSON, or return the built-in default lanes."""
-    config: dict[str, Any] = {}
+    """Load and validate a lane catalog from JSON."""
     if path is None:
-        raw_lanes: Any = list(DEFAULT_LANES)
+        raise InputError(
+            "lane catalog is required; provide --lanes-file <path> or set "
+            "BOX_AUTO_LANES_FILE; see --help"
+        )
+    try:
+        return _load_lane_catalog(path, timezone_override=timezone_override)
+    except InputError as exc:
+        message = str(exc)
+        if "fix:" in message.lower():
+            raise
+        raise InputError(
+            f"{message}; fix: update the lane catalog to satisfy the requirement above"
+        ) from exc
+
+
+def _load_lane_catalog(
+    path: str | Path,
+    *,
+    timezone_override: str | None = None,
+) -> LaneCatalog:
+    config: dict[str, Any] = {}
+    loaded = _load_json_file(Path(path), "lanes file", error_cls=InputError)
+    if isinstance(loaded, list):
+        raw_lanes = loaded
+    elif isinstance(loaded, dict):
+        config = loaded
+        allowed_top = {"lanes", "timezone", "peak_windows", "_comment", "comment"}
+        unknown_top = set(config) - allowed_top
+        if unknown_top:
+            raise InputError(
+                f"lanes file has unknown top-level keys: {', '.join(sorted(unknown_top))}; "
+                "fix: remove them and use only lanes, timezone, peak_windows, _comment, or comment"
+            )
+        raw_lanes = config.get("lanes")
     else:
-        loaded = _load_json_file(Path(path), "lanes file", error_cls=InputError)
-        if isinstance(loaded, list):
-            raw_lanes = loaded
-        elif isinstance(loaded, dict):
-            config = loaded
-            allowed_top = {"lanes", "timezone", "peak_windows", "_comment", "comment"}
-            unknown_top = set(config) - allowed_top
-            if unknown_top:
-                raise InputError(f"lanes file has unknown top-level keys: {', '.join(sorted(unknown_top))}")
-            raw_lanes = config.get("lanes")
-        else:
-            raise InputError("lanes file must be a list of lanes or an object with a lanes list")
+        raise InputError("lanes file must be a list of lanes or an object with a lanes list")
 
     if not isinstance(raw_lanes, list) or not raw_lanes:
         raise InputError("lanes must be a non-empty list")
 
     timezone_name = timezone_override if timezone_override is not None else config.get("timezone", "UTC")
     if not isinstance(timezone_name, str) or not timezone_name:
-        raise InputError("timezone must be a non-empty string")
+        raise InputError("timezone must be a non-empty string; fix: use an IANA name such as UTC")
     try:
         ZoneInfo(timezone_name)
-    except ZoneInfoNotFoundError as exc:
-        raise InputError(f"unknown timezone: {timezone_name}") from exc
+    except (ZoneInfoNotFoundError, ValueError) as exc:
+        raise InputError(
+            f"unknown timezone: {timezone_name}; timezone must be a valid IANA timezone; "
+            "fix: use a name such as UTC or America/New_York"
+        ) from exc
 
     global_windows = _parse_peak_windows(
         config.get("peak_windows", list(DEFAULT_PEAK_WINDOWS)), "peak_windows"
@@ -327,6 +357,8 @@ def load_lane_catalog(path: str | Path | None = None, *, timezone_override: str 
         "available",
         "exhausted",
         "quota_remaining",
+        "valid_until",
+        "surface",
         "_comment",
         "comment",
     }
@@ -336,12 +368,18 @@ def load_lane_catalog(path: str | Path | None = None, *, timezone_override: str 
             raise InputError(f"{path_label} must be an object")
         unknown = set(item) - allowed_lane
         if unknown:
-            raise InputError(f"{path_label} has unknown keys: {', '.join(sorted(unknown))}")
+            raise InputError(
+                f"{path_label} has unknown keys: {', '.join(sorted(unknown))}; "
+                "fix: remove the unsupported lane keys"
+            )
         name = item.get("name")
         if not isinstance(name, str) or not LANE_NAME_RE.fullmatch(name):
             raise InputError(f"{path_label}.name must match [A-Za-z0-9][A-Za-z0-9._-]*")
         if name in seen_names:
-            raise InputError(f"duplicate lane name: {name}")
+            raise InputError(
+                f"{path_label}.name has duplicate lane name: {name}; "
+                "fix: use a unique lane name"
+            )
         seen_names.add(name)
 
         strength = item.get("strength", 0)
@@ -376,6 +414,18 @@ def load_lane_catalog(path: str | Path | None = None, *, timezone_override: str 
         if quota_remaining is not None:
             quota_remaining = _parse_number(quota_remaining, f"{path_label}.quota_remaining")
 
+        valid_until = (
+            _parse_valid_until(item["valid_until"], f"{path_label}.valid_until")
+            if "valid_until" in item
+            else None
+        )
+        surface = item.get("surface")
+        if "surface" in item and (not isinstance(surface, str) or surface not in SURFACES):
+            raise InputError(
+                f"{path_label}.surface must be one of box, cloud, workstation; "
+                "fix: use box, cloud, or workstation"
+            )
+
         lanes.append(
             Lane(
                 name=name,
@@ -387,6 +437,8 @@ def load_lane_catalog(path: str | Path | None = None, *, timezone_override: str 
                 exhausted=exhausted,
                 quota_remaining=quota_remaining,
                 order=index,
+                valid_until=valid_until,
+                surface=surface,
             )
         )
 
@@ -455,8 +507,16 @@ def parse_now(value: str | None, timezone_name: str) -> dt.datetime:
     return parsed
 
 
-def evaluate_gate(catalog: LaneCatalog, now: dt.datetime, *, forced_lane: str | None = None) -> GateResult:
-    """Apply hard constraints: availability, quota, peak windows, and optional force."""
+def evaluate_gate(
+    catalog: LaneCatalog,
+    now: dt.datetime,
+    *,
+    forced_lane: str | None = None,
+    surface: str = "box",
+) -> GateResult:
+    """Apply hard constraints: availability, quota, timing, surface, and optional force."""
+    if surface not in SURFACES:
+        raise UsageError(f"--surface must be one of {', '.join(SURFACES)}")
     zone = ZoneInfo(catalog.timezone)
     local_now = now.astimezone(zone) if now.tzinfo is not None else now.replace(tzinfo=zone)
     if forced_lane is not None and forced_lane not in {lane.name for lane in catalog.lanes}:
@@ -472,6 +532,10 @@ def evaluate_gate(catalog: LaneCatalog, now: dt.datetime, *, forced_lane: str | 
             reasons.append("exhausted")
         if lane.quota_remaining is not None and lane.quota_remaining <= 0:
             reasons.append("quota_exhausted")
+        if lane.valid_until is not None and local_now.date() > lane.valid_until:
+            reasons.append("expired")
+        if lane.surface is not None and lane.surface != surface:
+            reasons.append("surface_mismatch")
         if lane.peak_restricted and any(window.contains(local_now) for window in lane.peak_windows):
             reasons.append("peak_restricted")
         is_eligible = not reasons
@@ -1413,7 +1477,15 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--issue-file", "--input", "--issue-json", dest="issue_file", help="Issue JSON file")
     parser.add_argument("--repo", help="Repository in owner/repo form; used with --issue or as issue metadata")
     parser.add_argument("--issue", help="Issue number to read with read-only gh issue view")
-    parser.add_argument("--lanes-file", help="Lane catalog JSON file")
+    parser.add_argument(
+        "--lanes-file",
+        help="Lane catalog JSON file (or set BOX_AUTO_LANES_FILE; flag takes precedence)",
+    )
+    parser.add_argument(
+        "--validate-catalog",
+        metavar="PATH",
+        help="Validate a lane catalog offline and exit; issue inputs and routing options are ignored",
+    )
     parser.add_argument(
         "--availability",
         action="append",
@@ -1429,8 +1501,14 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Override remaining quota for a lane; zero or less marks it exhausted (repeatable)",
     )
     parser.add_argument("--force-lane", help="Hard rule: select this lane if it is eligible")
-    parser.add_argument("--now", help="ISO-8601 clock override for peak windows")
-    parser.add_argument("--timezone", help="IANA timezone override for peak windows")
+    parser.add_argument("--now", help="ISO-8601 clock override for peak windows and lane expiry")
+    parser.add_argument("--timezone", help="IANA timezone override for peak windows and lane expiry")
+    parser.add_argument(
+        "--surface",
+        choices=SURFACES,
+        default="box",
+        help="Execution surface for lane filtering (default: box)",
+    )
     parser.add_argument(
         "--threshold",
         default=str(DEFAULT_THRESHOLD),
@@ -1495,6 +1573,23 @@ def main(
     parser = _build_parser()
     try:
         args = parser.parse_args(argv)
+        if args.validate_catalog is not None:
+            catalog = load_lane_catalog(args.validate_catalog)
+            out_stream.write(
+                f"box-auto: catalog valid: {args.validate_catalog} "
+                f"({len(catalog.lanes)} lanes)\n"
+            )
+            return 0
+        lanes_file = (
+            args.lanes_file
+            if args.lanes_file is not None
+            else effective_env.get("BOX_AUTO_LANES_FILE")
+        )
+        if not lanes_file:
+            raise UsageError(
+                "lane catalog is required; provide --lanes-file <path> or set "
+                "BOX_AUTO_LANES_FILE; see --help"
+            )
         threshold = _parse_threshold(args.threshold)
         timeout = _parse_timeout(args.timeout)
         endpoint = args.endpoint or effective_env.get("BOX_AUTO_DECISIONS_ENDPOINT") or DEFAULT_ENDPOINT
@@ -1518,10 +1613,10 @@ def main(
                 "(use --dry-run or --mock-response for offline runs)"
             )
 
-        catalog = load_lane_catalog(args.lanes_file, timezone_override=args.timezone)
+        catalog = load_lane_catalog(lanes_file, timezone_override=args.timezone)
         catalog = apply_lane_overrides(catalog, args.availability, args.quota)
         now = parse_now(args.now, catalog.timezone)
-        gate = evaluate_gate(catalog, now, forced_lane=args.force_lane)
+        gate = evaluate_gate(catalog, now, forced_lane=args.force_lane, surface=args.surface)
 
         if args.issue_file is not None:
             issue_data = _load_json_file(Path(args.issue_file), "issue file", error_cls=InputError)
