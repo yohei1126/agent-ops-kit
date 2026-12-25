@@ -8,7 +8,7 @@ set -u
 script_dir="$(cd "$(dirname "$0")" && pwd)"
 script_root="$(cd "$script_dir/.." && pwd)"
 
-implemented_check_ids="agent-git line-cap npm-ci node-pin license-allowlist docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene fresh-receipt"
+implemented_check_ids="agent-git line-cap npm-ci node-pin license-allowlist docs-sweep docs-usage-dup prose-dashes md-links model-ids pr-state review-ready review-citations deploy-hash model-check-required model-check-fresh loop-intake checkable-pr child-env exit-code-selfcmp instruction-hygiene fresh-receipt prompt-no-repo-cmds"
 
 implemented_check_ids_csv() {
   local joined=""
@@ -803,6 +803,8 @@ row() { printf '%-4s %-30s %-6s %s\n' "$1" "$2" "$3" "$4"; }
 . "$script_dir/lib/docs-usage-dup.sh"
 # shellcheck source=scripts/lib/exit-code-selfcmp.sh
 . "$script_dir/lib/exit-code-selfcmp.sh"
+# shellcheck source=scripts/lib/prompt-no-repo-cmds.sh
+. "$script_dir/lib/prompt-no-repo-cmds.sh"
 # shellcheck source=scripts/lib/md-hygiene.sh
 . "$script_dir/lib/md-hygiene.sh"
 # shellcheck source=scripts/lib/model-ids.sh
@@ -1374,6 +1376,10 @@ case "$check_id" in
     ;;
   exit-code-selfcmp)
     run_exit_code_selfcmp
+    exit $?
+    ;;
+  prompt-no-repo-cmds)
+    run_prompt_no_repo_cmds
     exit $?
     ;;
   prose-dashes)

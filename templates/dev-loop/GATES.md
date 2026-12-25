@@ -104,7 +104,7 @@ scripts/dev-loop-gate.sh --check <id> [--strict] [--repo <root>] [--config <path
   `prose-dashes`, `md-links`, `model-ids`,
   `model-check-required`, `model-check-fresh`, `pr-state`, `review-ready`,
   `review-citations`, `deploy-hash`, `loop-intake`, `checkable-pr`, `child-env`,
-  `instruction-hygiene`, and `fresh-receipt`. Why the review gates
+  `instruction-hygiene`, `fresh-receipt`, and `prompt-no-repo-cmds`. Why the review gates
   exist is in [`REVIEW-GATES.md`](REVIEW-GATES.md); flags and exit codes are in
   `--help`. Other ids, including `all`, exit 2 as unimplemented.
 - `--strict` turns advisory FAIL rows into a non-zero exit. Without it the
